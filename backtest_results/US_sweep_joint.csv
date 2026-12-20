@@ -1,0 +1,10 @@
+combo,score,excess,win,risk
+ma120 + sigma + kd_high + ma20 + vix_fear + donchian + none + exit0.0 + trim0.200x1 + L-/0.03 + nolstop + LR0.60,0.9515625,0.37160942055234075,0.5210189698961638,0.6626524482072497
+ma120 + sigma + kd_high + ma20 + vix_fear + donchian + none + exit0.0 + trim0.200x1 + L-/0.02 + nolstop + LR0.60,0.9212500000000001,0.3676619586389513,0.5192785349956,0.6572100710847966
+ma120 + sigma + kd_high + ma20 + vix_fear + donchian + none + exit0.0 + trim0.200x1 + L-/0.06 + nolstop + LR0.60,0.89609375,0.36107535652724604,0.5236426068261845,0.6482111884847278
+ma120 + sigma + boll_rsi + ma20 + vix_fear + donchian + none + exit0.0 + trim0.200x3 + L-/0.06 + nolstop + LR0.60,0.7675000000000001,0.36441057346925865,0.5041412851920164,0.6821779797364617
+ma120 + sigma + boll_rsi + ma20 + vix_fear + donchian + none + exit0.0 + trim0.200x2 + L-/0.06 + nolstop + LR0.60,0.759375,0.36441057346925826,0.5041412851920164,0.682177979736461
+ma120 + sigma + boll_rsi + ma20 + vix_fear + donchian + none + exit0.0 + trim0.200x2 + L-/0.03 + nolstop + LR0.60,0.74890625,0.37496994671478745,0.5016046158961903,0.6974228326027928
+ma120 + sigma + boll_rsi + ma20 + vix_fear + donchian + none + exit0.0 + trim0.200x3 + L-/0.03 + nolstop + LR0.60,0.74609375,0.3749699467147874,0.5016046158961903,0.6974228326027928
+ma120 + sigma + boll_rsi + ma20 + vix_fear + donchian + none + exit0.0 + trim0.200x3 + L-/0.02 + nolstop + LR0.60,0.7009375000000001,0.37102736865898145,0.49975832094511563,0.6916657250274164
+ma120 + sigma + boll_rsi + ma20 + vix_fear + donchian + none + exit0.0 + trim0.200x2 + L-/0.02 + nolstop + LR0.60,0.7009375000000001,0.37102736865898145,0.49975832094511563,0.6916657250274164

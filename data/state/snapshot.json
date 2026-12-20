@@ -1,0 +1,1271 @@
+{
+ "markets": {
+  "TW": {
+   "market": "TW",
+   "name": "台股",
+   "flag": "🇹🇼",
+   "index_symbol": "^TWII",
+   "index_name": "加權指數",
+   "date": "2026-12-18",
+   "close": 38437.37890625,
+   "chg": 170.1484375,
+   "chg_pct": 0.004446322229641142,
+   "ret5": 0.04408570272918921,
+   "ret20": 0.06671857902230593,
+   "mode": "DEF",
+   "target": 0.55,
+   "left_n": 3,
+   "right_n": 0,
+   "trimmed": 0.0,
+   "status": {
+    "emoji": "🔵",
+    "color": "blue",
+    "title": "空頭摸底中・左側 3/3 批",
+    "alert": "WARNING"
+   },
+   "combo": {
+    "regime": "ma120",
+    "crash": "none",
+    "trim": "none",
+    "rebuy": "ma20",
+    "left": "bias60",
+    "right": "donchian",
+    "filter": "foreign",
+    "exit_level": 0.0,
+    "max_trim": 0.0,
+    "left_stop": false,
+    "trim_step": 0.05,
+    "left_first": 0.1,
+    "left_gap": 0.03,
+    "left_share": 0.55,
+    "hedge_rule": "dd30@ma60",
+    "hedge_ratio": 0.5
+   },
+   "combo_desc": [
+    [
+     "多空判斷（出場/回補）",
+     "半年線MA120：連2日跌破出場；站回且半年線上揚→多頭"
+    ],
+    [
+     "黑天鵝急跌出場",
+     "不另設黑天鵝條件"
+    ],
+    [
+     "多頭高檔調節",
+     "不做高檔調節"
+    ],
+    [
+     "調節後買回",
+     "回測月線不破（葛蘭碧買③）→ 買回調節部位"
+    ],
+    [
+     "空頭左側（摸底）",
+     "資金 55%：季線負乖離 10% / 13% / 16% 分 3 批（每批 18.3%）"
+    ],
+    [
+     "空頭右側（確認）",
+     "資金 45%：突破20日高點（壓力突破）→ 突破55日高點（第2批）（分 2 批，每批 22.5%）"
+    ],
+    [
+     "籌碼／情緒濾網",
+     "外資現貨：右側需外資5日買超；外資20日大賣且跌破月線→提前出場"
+    ],
+    [
+     "出場後保留部位",
+     "0%"
+    ],
+    [
+     "左側停損",
+     "無（摸底部位抱到多頭確認）"
+    ],
+    [
+     "期貨空單避險",
+     "空頭出場後指數再跌 30% 且在月線下 → 建立空單；收盤站回季線 → 回補；空單＝00685L 兩倍等值曝險 × 50%"
+    ]
+   ],
+   "combo_source": "optimizer",
+   "combo_selected_at": "2026-12-21 00:20",
+   "today_events": [],
+   "events": [
+    {
+     "kind": "right2",
+     "label": "🟩 右側突破確認（第2批）",
+     "before": 0.775,
+     "after": 1.0,
+     "date": "2025-06-11",
+     "index_close": 22470.099609375
+    },
+    {
+     "kind": "bull_reentry",
+     "label": "✅ 多頭確認 → 回補滿倉",
+     "before": 1.0,
+     "after": 1.0,
+     "date": "2025-08-05",
+     "index_close": 23660.58984375
+    },
+    {
+     "kind": "bear_exit",
+     "label": "🔻 轉空頭 → 出場",
+     "before": 1.0,
+     "after": 0.0,
+     "date": "2025-11-07",
+     "index_close": 27651.41015625
+    },
+    {
+     "kind": "bull_reentry",
+     "label": "✅ 多頭確認 → 回補滿倉",
+     "before": 0.0,
+     "after": 1.0,
+     "date": "2025-12-05",
+     "index_close": 27980.890625
+    },
+    {
+     "kind": "bear_exit",
+     "label": "🔻 轉空頭 → 出場",
+     "before": 1.0,
+     "after": 0.0,
+     "date": "2026-03-09",
+     "index_close": 32110.419921875
+    },
+    {
+     "kind": "bull_reentry",
+     "label": "✅ 多頭確認 → 回補滿倉",
+     "before": 0.0,
+     "after": 1.0,
+     "date": "2026-04-08",
+     "index_close": 34761.37890625
+    },
+    {
+     "kind": "bear_exit",
+     "label": "🔻 轉空頭 → 出場",
+     "before": 1.0,
+     "after": 0.0,
+     "date": "2026-06-26",
+     "index_close": 44571.76171875
+    },
+    {
+     "kind": "bull_reentry",
+     "label": "✅ 多頭確認 → 回補滿倉",
+     "before": 0.0,
+     "after": 1.0,
+     "date": "2026-07-27",
+     "index_close": 43634.19140625
+    },
+    {
+     "kind": "bear_exit",
+     "label": "🔻 轉空頭 → 出場",
+     "before": 1.0,
+     "after": 0.0,
+     "date": "2026-07-28",
+     "index_close": 41603.359375
+    },
+    {
+     "kind": "right1",
+     "label": "🟩 右側 V 轉確認（第1批）",
+     "before": 0.0,
+     "after": 0.225,
+     "date": "2026-08-13",
+     "index_close": 46021.48046875
+    },
+    {
+     "kind": "bull_reentry",
+     "label": "✅ 多頭確認 → 回補滿倉",
+     "before": 0.225,
+     "after": 1.0,
+     "date": "2026-08-25",
+     "index_close": 45169.4609375
+    },
+    {
+     "kind": "bear_exit",
+     "label": "🔻 轉空頭 → 出場",
+     "before": 1.0,
+     "after": 0.0,
+     "date": "2026-10-15",
+     "index_close": 46969.87109375
+    },
+    {
+     "kind": "left",
+     "label": "🟦 左側摸底買進（第1批）",
+     "before": 0.0,
+     "after": 0.18333333333333335,
+     "date": "2026-11-05",
+     "index_close": 41574.71875
+    },
+    {
+     "kind": "left",
+     "label": "🟦 左側摸底買進（第2批）",
+     "before": 0.18333333333333335,
+     "after": 0.3666666666666667,
+     "date": "2026-11-06",
+     "index_close": 39701.640625
+    },
+    {
+     "kind": "left",
+     "label": "🟦 左側摸底買進（第3批）",
+     "before": 0.3666666666666667,
+     "after": 0.55,
+     "date": "2026-11-19",
+     "index_close": 38426.890625
+    }
+   ],
+   "last_defense_event": {
+    "kind": "bear_exit",
+    "label": "🔻 轉空頭 → 出場",
+    "before": 1.0,
+    "after": 0.0,
+    "date": "2026-10-15",
+    "index_close": 46969.87109375
+   },
+   "last_bull_event": {
+    "kind": "bull_reentry",
+    "label": "✅ 多頭確認 → 回補滿倉",
+    "before": 0.225,
+    "after": 1.0,
+    "date": "2026-08-25",
+    "index_close": 45169.4609375
+   },
+   "levels": [
+    {
+     "kind": "bull",
+     "price": 44226.96455078125,
+     "label": "多頭確認：⬜ 連2日站上半年線、⬜ 半年線上揚",
+     "action": "回補滿倉 100%",
+     "dist": 0.15062384088811664
+    },
+    {
+     "kind": "right",
+     "price": 42655.359375,
+     "label": "右側第1批：收盤突破20日高點 42,655（壓力突破）",
+     "action": "買進 22.5%",
+     "dist": 0.10973642295011299
+    }
+   ],
+   "checklist": [
+    {
+     "name": "年線 MA200",
+     "value": "42,150",
+     "signal": "neutral",
+     "note": "跌破年線，但均線仍上揚（距離 -8.8%）"
+    },
+    {
+     "name": "半年線 MA120",
+     "value": "44,227",
+     "signal": "bear",
+     "note": "跌破下彎半年線（距離 -13.1%）"
+    },
+    {
+     "name": "季線 MA60",
+     "value": "43,282",
+     "signal": "bear",
+     "note": "跌破下彎季線（距離 -11.2%）"
+    },
+    {
+     "name": "月線 MA20",
+     "value": "38,970",
+     "signal": "bear",
+     "note": "跌破下彎月線（距離 -1.4%）"
+    },
+    {
+     "name": "均線排列",
+     "value": "5<20<60<120",
+     "signal": "bear",
+     "note": "空頭排列"
+    },
+    {
+     "name": "MACD (12,26,9)",
+     "value": "DIF -1,236.8 / 柱 49.7",
+     "signal": "neutral",
+     "note": "多空交界（今日柱狀體翻正 ↑）"
+    },
+    {
+     "name": "KD (9)",
+     "value": "K 46 / D 31",
+     "signal": "bull",
+     "note": "K > D"
+    },
+    {
+     "name": "RSI (14)",
+     "value": "45",
+     "signal": "bear",
+     "note": "弱勢區（30~50）"
+    },
+    {
+     "name": "布林通道 (20,2)",
+     "value": "%B 0.42｜上 42,392｜下 35,548",
+     "signal": "neutral",
+     "note": "通道中段"
+    },
+    {
+     "name": "月線乖離率",
+     "value": "-1.4%",
+     "signal": "neutral",
+     "note": "正常範圍（歷史 5%~95%：-5.5% ~ +6.4%）"
+    },
+    {
+     "name": "季線乖離率",
+     "value": "-11.2%",
+     "signal": "cold",
+     "note": "左側分批門檻：-10% / -13% / -16%"
+    },
+    {
+     "name": "距52週高點",
+     "value": "-22.9%",
+     "signal": "cold",
+     "note": "52週高 49,823／低 27,469"
+    },
+    {
+     "name": "20日高低點",
+     "value": "34,848 ~ 42,655",
+     "signal": "neutral",
+     "note": "區間內整理"
+    },
+    {
+     "name": "量能（對20日均量）",
+     "value": "1.47 倍",
+     "signal": "neutral",
+     "note": "量能正常"
+    },
+    {
+     "name": "VIX 恐慌指數",
+     "value": "17.4",
+     "signal": "neutral",
+     "note": "正常；10日均 22.7"
+    },
+    {
+     "name": "外資現貨買賣超",
+     "value": "207.7 億（12/18）",
+     "signal": "bull",
+     "note": "近5筆合計 271 億"
+    },
+    {
+     "name": "投信買賣超",
+     "value": "-10.8 億（12/18）",
+     "signal": "bear",
+     "note": "近5筆合計 -23 億"
+    },
+    {
+     "name": "自營商買賣超",
+     "value": "17.8 億（12/18）",
+     "signal": "bull",
+     "note": "含自行買賣＋避險"
+    },
+    {
+     "name": "外資台指期淨未平倉",
+     "value": "-104,631 口（12/18）",
+     "signal": "bear",
+     "note": "外資大量淨空單（避險/看空）；5日變化 -7,978 口（空單增加）"
+    },
+    {
+     "name": "融資餘額",
+     "value": "4,220 億（12/18）",
+     "signal": "neutral",
+     "note": "10日變化 -3.4%；融資變化不大"
+    }
+   ],
+   "bull_count": 3,
+   "bear_count": 7,
+   "granville": [
+    {
+     "ma": "月線",
+     "rule": "buy1",
+     "name": "買① 均線翻揚＋突破",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "月線",
+     "rule": "buy2",
+     "name": "買② 假跌破（均線仍上揚）",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "月線",
+     "rule": "buy3",
+     "name": "買③ 回測均線不破",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "月線",
+     "rule": "buy4",
+     "name": "買④ 負乖離過大",
+     "today": false,
+     "recent": "12/15",
+     "side": "buy"
+    },
+    {
+     "ma": "月線",
+     "rule": "sell1",
+     "name": "賣① 均線下彎＋跌破",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    },
+    {
+     "ma": "月線",
+     "rule": "sell2",
+     "name": "賣② 假突破（均線仍下彎）",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    },
+    {
+     "ma": "月線",
+     "rule": "sell3",
+     "name": "賣③ 反彈均線不過",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    },
+    {
+     "ma": "月線",
+     "rule": "sell4",
+     "name": "賣④ 正乖離過大",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    },
+    {
+     "ma": "季線",
+     "rule": "buy1",
+     "name": "買① 均線翻揚＋突破",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "季線",
+     "rule": "buy2",
+     "name": "買② 假跌破（均線仍上揚）",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "季線",
+     "rule": "buy3",
+     "name": "買③ 回測均線不破",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "季線",
+     "rule": "buy4",
+     "name": "買④ 負乖離過大",
+     "today": true,
+     "recent": "12/18",
+     "side": "buy"
+    },
+    {
+     "ma": "季線",
+     "rule": "sell1",
+     "name": "賣① 均線下彎＋跌破",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    },
+    {
+     "ma": "季線",
+     "rule": "sell2",
+     "name": "賣② 假突破（均線仍下彎）",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    },
+    {
+     "ma": "季線",
+     "rule": "sell3",
+     "name": "賣③ 反彈均線不過",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    },
+    {
+     "ma": "季線",
+     "rule": "sell4",
+     "name": "賣④ 正乖離過大",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    }
+   ],
+   "warnings": [
+    {
+     "level": "WARNING",
+     "text": "波動劇烈（加權指數年化波動 45%）：2 倍槓桿 ETF 在震盪盤會快速耗損，部位寧小勿大。"
+    },
+    {
+     "level": "WARNING",
+     "text": "外資台指期淨空單 -104,631 口（12/18），外資偏空或大量避險，反彈易受壓。"
+    }
+   ],
+   "proxy": "00685L"
+  },
+  "US": {
+   "market": "US",
+   "name": "美股",
+   "flag": "🇺🇸",
+   "index_symbol": "^SOX",
+   "index_name": "費城半導體",
+   "date": "2026-12-18",
+   "close": 10194.41015625,
+   "chg": 14.3798828125,
+   "chg_pct": 0.0014125579616419692,
+   "ret5": 0.11197515772484223,
+   "ret20": 0.08224134604588751,
+   "mode": "DEF",
+   "target": 0.6333333333333333,
+   "left_n": 2,
+   "right_n": 1,
+   "trimmed": 0.0,
+   "status": {
+    "emoji": "🟠",
+    "color": "orange",
+    "title": "空頭轉折・右側 1/2 批、左側 2/3 批",
+    "alert": "WARNING"
+   },
+   "combo": {
+    "regime": "ma120",
+    "crash": "sigma",
+    "trim": "kd_high",
+    "rebuy": "ma20",
+    "left": "vix_fear",
+    "right": "donchian",
+    "filter": "none",
+    "exit_level": 0.0,
+    "max_trim": 0.2,
+    "left_stop": false,
+    "trim_step": 0.2,
+    "left_first": null,
+    "left_gap": 0.03,
+    "left_share": 0.8,
+    "hedge_rule": "none",
+    "hedge_ratio": 1.0
+   },
+   "combo_desc": [
+    [
+     "多空判斷（出場/回補）",
+     "半年線MA120：連2日跌破出場；站回且半年線上揚→多頭"
+    ],
+    [
+     "黑天鵝急跌出場",
+     "單日跌幅≥3倍60日波動（3σ）"
+    ],
+    [
+     "多頭高檔調節",
+     "KD 80以上高檔死亡交叉；每次 20%，最多 1 次（累計 20%）"
+    ],
+    [
+     "調節後買回",
+     "回測月線不破（葛蘭碧買③）→ 買回調節部位"
+    ],
+    [
+     "空頭左側（摸底）",
+     "資金 80%：VIX≥35 恐慌高峰回落15%；每批至少比上一批再低 3%（每批 26.7%）"
+    ],
+    [
+     "空頭右側（確認）",
+     "資金 20%：突破20日高點（壓力突破）→ 突破55日高點（第2批）（分 2 批，每批 10%）"
+    ],
+    [
+     "籌碼／情緒濾網",
+     "不加籌碼／情緒濾網"
+    ],
+    [
+     "出場後保留部位",
+     "0%"
+    ],
+    [
+     "左側停損",
+     "無（摸底部位抱到多頭確認）"
+    ]
+   ],
+   "combo_source": "optimizer",
+   "combo_selected_at": "2026-12-21 00:20",
+   "today_events": [],
+   "events": [
+    {
+     "kind": "trim",
+     "label": "🟠 多頭高檔調節 20%",
+     "before": 1.0,
+     "after": 0.8,
+     "date": "2026-06-04",
+     "index_close": 13617.5
+    },
+    {
+     "kind": "crash_exit",
+     "label": "🚨 黑天鵝急跌 → 出場",
+     "before": 0.8,
+     "after": 0.0,
+     "date": "2026-06-05",
+     "index_close": 12220.759765625
+    },
+    {
+     "kind": "right1",
+     "label": "🟩 右側 V 轉確認（第1批）",
+     "before": 0.0,
+     "after": 0.1,
+     "date": "2026-06-15",
+     "index_close": 14099.6201171875
+    },
+    {
+     "kind": "right2",
+     "label": "🟩 右側突破確認（第2批）",
+     "before": 0.1,
+     "after": 0.2,
+     "date": "2026-06-18",
+     "index_close": 14341.7802734375
+    },
+    {
+     "kind": "right_stop",
+     "label": "⛔ 右側失敗 → 右側部位出場",
+     "before": 0.2,
+     "after": 0.0,
+     "date": "2026-07-02",
+     "index_close": 12626.2197265625
+    },
+    {
+     "kind": "bull_reentry",
+     "label": "✅ 多頭確認 → 回補滿倉",
+     "before": 0.0,
+     "after": 1.0,
+     "date": "2026-07-07",
+     "index_close": 12300.51953125
+    },
+    {
+     "kind": "bear_exit",
+     "label": "🔻 轉空頭 → 出場",
+     "before": 1.0,
+     "after": 0.0,
+     "date": "2026-09-15",
+     "index_close": 11175.5498046875
+    },
+    {
+     "kind": "right1",
+     "label": "🟩 右側 V 轉確認（第1批）",
+     "before": 0.0,
+     "after": 0.1,
+     "date": "2026-09-21",
+     "index_close": 12433.169921875
+    },
+    {
+     "kind": "bull_reentry",
+     "label": "✅ 多頭確認 → 回補滿倉",
+     "before": 0.1,
+     "after": 1.0,
+     "date": "2026-09-22",
+     "index_close": 12689.8203125
+    },
+    {
+     "kind": "trim",
+     "label": "🟠 多頭高檔調節 20%",
+     "before": 1.0,
+     "after": 0.8,
+     "date": "2026-10-07",
+     "index_close": 13066.150390625
+    },
+    {
+     "kind": "rebuy",
+     "label": "🟢 拉回不破 → 買回調節部位",
+     "before": 0.8,
+     "after": 1.0,
+     "date": "2026-10-09",
+     "index_close": 12572.419921875
+    },
+    {
+     "kind": "bear_exit",
+     "label": "🔻 轉空頭 → 出場",
+     "before": 1.0,
+     "after": 0.0,
+     "date": "2026-10-15",
+     "index_close": 11581.2099609375
+    },
+    {
+     "kind": "left",
+     "label": "🟦 左側摸底買進（第1批）",
+     "before": 0.0,
+     "after": 0.26666666666666666,
+     "date": "2026-11-23",
+     "index_close": 9588.0498046875
+    },
+    {
+     "kind": "left",
+     "label": "🟦 左側摸底買進（第2批）",
+     "before": 0.26666666666666666,
+     "after": 0.5333333333333333,
+     "date": "2026-11-24",
+     "index_close": 8832.5
+    },
+    {
+     "kind": "right1",
+     "label": "🟩 右側 V 轉確認（第1批）",
+     "before": 0.5333333333333333,
+     "after": 0.6333333333333333,
+     "date": "2026-12-17",
+     "index_close": 10180.0302734375
+    }
+   ],
+   "last_defense_event": {
+    "kind": "bear_exit",
+    "label": "🔻 轉空頭 → 出場",
+    "before": 1.0,
+    "after": 0.0,
+    "date": "2026-10-15",
+    "index_close": 11581.2099609375
+   },
+   "last_bull_event": {
+    "kind": "bull_reentry",
+    "label": "✅ 多頭確認 → 回補滿倉",
+    "before": 0.1,
+    "after": 1.0,
+    "date": "2026-09-22",
+    "index_close": 12689.8203125
+   },
+   "levels": [
+    {
+     "kind": "right",
+     "price": 13349.9599609375,
+     "label": "右側第2批：收盤突破55日高點 13,350",
+     "action": "買進 10%",
+     "dist": 0.3095372617269958
+    },
+    {
+     "kind": "bull",
+     "price": 11289.526009114583,
+     "label": "多頭確認：⬜ 連2日站上半年線、⬜ 半年線上揚",
+     "action": "回補滿倉 100%",
+     "dist": 0.107423169764578
+    },
+    {
+     "kind": "left",
+     "price": null,
+     "label": "左側第3批：VIX 衝上 35 後回落 15%（目前 VIX 17.4），且收盤 ≤ 8,568（比上一批再低 3%）",
+     "action": "買進 26.7%",
+     "dist": null
+    }
+   ],
+   "checklist": [
+    {
+     "name": "年線 MA200",
+     "value": "11,035",
+     "signal": "neutral",
+     "note": "跌破年線，但均線仍上揚（距離 -7.6%）"
+    },
+    {
+     "name": "半年線 MA120",
+     "value": "11,290",
+     "signal": "bear",
+     "note": "跌破下彎半年線（距離 -9.7%）"
+    },
+    {
+     "name": "季線 MA60",
+     "value": "10,613",
+     "signal": "bear",
+     "note": "跌破下彎季線（距離 -3.9%）"
+    },
+    {
+     "name": "月線 MA20",
+     "value": "9,285",
+     "signal": "neutral",
+     "note": "站上月線，但均線仍下彎（距離 +9.8%）"
+    },
+    {
+     "name": "均線排列",
+     "value": "糾結",
+     "signal": "neutral",
+     "note": "均線糾結、方向未明"
+    },
+    {
+     "name": "MACD (12,26,9)",
+     "value": "DIF -133.3 / 柱 168.0",
+     "signal": "neutral",
+     "note": "多空交界"
+    },
+    {
+     "name": "KD (9)",
+     "value": "K 71 / D 51",
+     "signal": "bull",
+     "note": "K > D"
+    },
+    {
+     "name": "RSI (14)",
+     "value": "56",
+     "signal": "bull",
+     "note": "強勢區（50~70）"
+    },
+    {
+     "name": "布林通道 (20,2)",
+     "value": "%B 0.96｜上 10,266｜下 8,304",
+     "signal": "bull",
+     "note": "沿上軌走強"
+    },
+    {
+     "name": "月線乖離率",
+     "value": "+9.8%",
+     "signal": "neutral",
+     "note": "正常範圍（歷史 5%~95%：-8.8% ~ +10.1%）"
+    },
+    {
+     "name": "季線乖離率",
+     "value": "-3.9%",
+     "signal": "bear",
+     "note": "左側分批門檻：-12% / -18% / -24%"
+    },
+    {
+     "name": "距52週高點",
+     "value": "-30.3%",
+     "signal": "cold",
+     "note": "52週高 14,635／低 6,864"
+    },
+    {
+     "name": "20日高低點",
+     "value": "8,129 ~ 10,197",
+     "signal": "neutral",
+     "note": "區間內整理"
+    },
+    {
+     "name": "VIX 恐慌指數",
+     "value": "17.4",
+     "signal": "neutral",
+     "note": "正常；10日均 22.7"
+    },
+    {
+     "name": "VIX 期限結構 (VIX/VIX3M)",
+     "value": "0.86",
+     "signal": "bull",
+     "note": "正價差：市場情緒正常"
+    },
+    {
+     "name": "費半相對 S&P500",
+     "value": "+2.4%",
+     "signal": "bull",
+     "note": "費半強於大盤（資金偏好半導體）"
+    },
+    {
+     "name": "美光 MU（MUU 標的）",
+     "value": "806.37",
+     "signal": "bear",
+     "note": "季線 837.7｜年線 802.4"
+    }
+   ],
+   "bull_count": 5,
+   "bear_count": 4,
+   "granville": [
+    {
+     "ma": "月線",
+     "rule": "buy1",
+     "name": "買① 均線翻揚＋突破",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "月線",
+     "rule": "buy2",
+     "name": "買② 假跌破（均線仍上揚）",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "月線",
+     "rule": "buy3",
+     "name": "買③ 回測均線不破",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "月線",
+     "rule": "buy4",
+     "name": "買④ 負乖離過大",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "月線",
+     "rule": "sell1",
+     "name": "賣① 均線下彎＋跌破",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    },
+    {
+     "ma": "月線",
+     "rule": "sell2",
+     "name": "賣② 假突破（均線仍下彎）",
+     "today": false,
+     "recent": "12/16",
+     "side": "sell"
+    },
+    {
+     "ma": "月線",
+     "rule": "sell3",
+     "name": "賣③ 反彈均線不過",
+     "today": false,
+     "recent": "12/14",
+     "side": "sell"
+    },
+    {
+     "ma": "月線",
+     "rule": "sell4",
+     "name": "賣④ 正乖離過大",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    },
+    {
+     "ma": "季線",
+     "rule": "buy1",
+     "name": "買① 均線翻揚＋突破",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "季線",
+     "rule": "buy2",
+     "name": "買② 假跌破（均線仍上揚）",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "季線",
+     "rule": "buy3",
+     "name": "買③ 回測均線不破",
+     "today": false,
+     "recent": null,
+     "side": "buy"
+    },
+    {
+     "ma": "季線",
+     "rule": "buy4",
+     "name": "買④ 負乖離過大",
+     "today": false,
+     "recent": "12/15",
+     "side": "buy"
+    },
+    {
+     "ma": "季線",
+     "rule": "sell1",
+     "name": "賣① 均線下彎＋跌破",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    },
+    {
+     "ma": "季線",
+     "rule": "sell2",
+     "name": "賣② 假突破（均線仍下彎）",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    },
+    {
+     "ma": "季線",
+     "rule": "sell3",
+     "name": "賣③ 反彈均線不過",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    },
+    {
+     "ma": "季線",
+     "rule": "sell4",
+     "name": "賣④ 正乖離過大",
+     "today": false,
+     "recent": null,
+     "side": "sell"
+    }
+   ],
+   "warnings": [
+    {
+     "level": "WARNING",
+     "text": "波動劇烈（費城半導體年化波動 71%）：3 倍槓桿 ETF 在震盪盤會快速耗損，部位寧小勿大。"
+    }
+   ],
+   "proxy": "SOXL"
+  }
+ },
+ "book": {
+  "cash": {
+   "CASH_TW": 700000.0,
+   "CASH_US": 0.0,
+   "CASH_MU": 0.0
+  },
+  "external_in": {
+   "CASH_TW": 0.0,
+   "CASH_US": 0.0,
+   "CASH_MU": 0.0
+  },
+  "notes": []
+ },
+ "valuation": [
+  {
+   "code": "00685L",
+   "name": "群益台灣加權正2",
+   "market": "TW",
+   "currency": "TWD",
+   "shares": 570000.0,
+   "lots": 570.0,
+   "avg_cost": 7.8,
+   "price": 7.6599998474,
+   "price_date": "2026-12-18",
+   "value": 4366199.913024902,
+   "cost": 4446000.0,
+   "upl": -79800.0869750977,
+   "upl_pct": -0.0179487375,
+   "realized": 0.0,
+   "value_twd": 4366199.913024902
+  },
+  {
+   "code": "SOXL",
+   "name": "費半三倍做多",
+   "market": "US",
+   "currency": "USD",
+   "shares": 590.0,
+   "lots": null,
+   "avg_cost": 176.48,
+   "price": 45.2700004578,
+   "price_date": "2026-12-18",
+   "value": 26709.3002700806,
+   "cost": 104123.2,
+   "upl": -77413.8997299194,
+   "upl_pct": -0.7434836783,
+   "realized": 0.0,
+   "value_twd": 883303.246408946
+  },
+  {
+   "code": "MUU",
+   "name": "美光兩倍做多",
+   "market": "US",
+   "currency": "USD",
+   "shares": 1443.0,
+   "lots": null,
+   "avg_cost": 28.57,
+   "price": 15.25,
+   "price_date": "2026-12-18",
+   "value": 22005.75,
+   "cost": 41226.51,
+   "upl": -19220.76,
+   "upl_pct": -0.4662233112,
+   "realized": 0.0,
+   "value_twd": 727752.1394462585
+  },
+  {
+   "code": "MU",
+   "name": "美光（RSU / ESPP）",
+   "market": "US",
+   "currency": "USD",
+   "shares": 4.0,
+   "lots": null,
+   "avg_cost": 0.0,
+   "price": 806.3699951172,
+   "price_date": "2026-12-18",
+   "value": 3225.4799804688,
+   "cost": 0.0,
+   "upl": 3225.4799804688,
+   "upl_pct": null,
+   "realized": 0.0,
+   "value_twd": 106669.8456779346
+  }
+ ],
+ "suggestions": [
+  {
+   "code": "00685L",
+   "market": "TW",
+   "action": "SELL",
+   "qty": 207000.0,
+   "qty_text": "207 張",
+   "price": 7.659999847412109,
+   "amount": 1585619.9684143066,
+   "currency": "TWD",
+   "target_pct": 0.55,
+   "actual_pct": 0.8618293766496776,
+   "sleeve_value": 5066199.913024902,
+   "cash": 700000.0,
+   "asset_actual_pct": 0.8618293766496776,
+   "asset_target_pct": 0.55
+  },
+  {
+   "code": "SOXL",
+   "market": "US",
+   "action": "SELL",
+   "qty": 216.0,
+   "qty_text": "216 股",
+   "price": 45.27000045776367,
+   "amount": 9778.320098876953,
+   "currency": "USD",
+   "target_pct": 0.6333333333333333,
+   "actual_pct": 1.0,
+   "sleeve_value": 48715.05027008057,
+   "cash": 0.0,
+   "asset_actual_pct": 0.548276151251037,
+   "asset_target_pct": 0.34833333333333333
+  },
+  {
+   "code": "MUU",
+   "market": "US",
+   "action": "SELL",
+   "qty": 533.0,
+   "qty_text": "533 股",
+   "price": 15.25,
+   "amount": 8128.25,
+   "currency": "USD",
+   "target_pct": 0.6333333333333333,
+   "actual_pct": 1.0,
+   "sleeve_value": 48715.05027008057,
+   "cash": 0.0,
+   "asset_actual_pct": 0.45172384874896293,
+   "asset_target_pct": 0.285
+  },
+  {
+   "code": "MU",
+   "market": "US",
+   "action": "SELL",
+   "qty": 4.0,
+   "qty_text": "4 股",
+   "price": 806.3699951171875,
+   "amount": 3225.47998046875,
+   "currency": "USD",
+   "target_pct": null,
+   "actual_pct": null,
+   "sell_only": true,
+   "defensive": true
+  }
+ ],
+ "prices": {
+  "00685L": [
+   7.659999847412109,
+   "2026-12-18"
+  ],
+  "SOXL": [
+   45.27000045776367,
+   "2026-12-18"
+  ],
+  "MUU": [
+   15.25,
+   "2026-12-18"
+  ],
+  "MU": [
+   806.3699951171875,
+   "2026-12-18"
+  ]
+ },
+ "fx": 33.07099914550781,
+ "vests": [
+  {
+   "vest_date": "2027-02-01T00:00:00.000",
+   "symbol": "MU",
+   "shares": 1,
+   "note": "RSU"
+  },
+  {
+   "vest_date": "2027-05-01T00:00:00.000",
+   "symbol": "MU",
+   "shares": 2,
+   "note": "RSU"
+  },
+  {
+   "vest_date": "2027-08-01T00:00:00.000",
+   "symbol": "MU",
+   "shares": 1,
+   "note": "RSU"
+  },
+  {
+   "vest_date": "2027-08-18T00:00:00.000",
+   "symbol": "MU",
+   "shares": 5,
+   "note": "RSU"
+  },
+  {
+   "vest_date": "2027-09-15T00:00:00.000",
+   "symbol": "MU",
+   "shares": 2,
+   "note": "RSU"
+  },
+  {
+   "vest_date": "2027-10-13T00:00:00.000",
+   "symbol": "MU",
+   "shares": 3,
+   "note": "RSU"
+  }
+ ],
+ "total_twd": 6783925.144558041,
+ "status": [],
+ "asof": "2026-12-21T00:20:37.243353+08:00",
+ "hedge": {
+  "enabled": true,
+  "instrument": "TMF",
+  "name": "微型臺指期貨",
+  "short_name": "微台",
+  "mult": 10.0,
+  "margin": 35050.0,
+  "maint": 26900.0,
+  "margin_date": "期交所 2026/08/12 公告",
+  "rule": "dd30@ma60",
+  "ratio": 0.5,
+  "rule_text": "空頭出場後指數再跌 30% 且在月線下 → 建立空單；收盤站回季線 → 回補",
+  "rule_short": "出場後再跌30%→站回季線回補",
+  "on": false,
+  "on_since": null,
+  "status": {
+   "emoji": "🟢",
+   "title": "目前不需要空單",
+   "alert": "TIP"
+  },
+  "action": "HOLD",
+  "delta": 0,
+  "target": 0,
+  "want": 0,
+  "current": 0,
+  "capacity": 34,
+  "full_hedge": 14.468103828788738,
+  "per_contract_cash": 65799.903125,
+  "cash_after": 2285619.9684143066,
+  "spot_value": 2780579.9446105957,
+  "notional_per": 384373.7890625,
+  "close": 38437.37890625,
+  "levels": [
+   {
+    "part": "dd30@ma60",
+    "trigger": 32878.909765625,
+    "trigger_dist": -0.14461103485183735,
+    "cond": "收盤跌破 32,879（2026-10-15 空頭出場點 46,970 再跌 30%），且在月線 38,970 之下",
+    "cover": 43281.682877604166,
+    "cover_dist": 0.1260310694745752,
+    "cover_cond": "收盤站回季線 43,282"
+   }
+  ],
+  "estimate": {
+   "price": 32878.909765625,
+   "contracts": 6,
+   "margin": 210300.0,
+   "cash_need": 368118.76687500003
+  },
+  "near": {
+   "code": "202701",
+   "last_day": "2027-01-20",
+   "label": "2027/01 月（01/20 結算）"
+  },
+  "next": {
+   "code": "202702",
+   "last_day": "2027-02-17",
+   "label": "2027/02 月（02/17 結算）"
+  },
+  "roll": null,
+  "small_ratio": 5.0,
+  "buffer": 0.08,
+  "net_exposure": 1.0976984692064315,
+  "positions": [],
+  "unrealized": 0.0,
+  "spot_now": 4366199.913024902
+ }
+}
