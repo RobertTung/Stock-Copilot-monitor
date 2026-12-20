@@ -1,0 +1,66 @@
+name: 📊 台股美股監測（自動更新 README）
+
+on:
+  schedule:
+    # GitHub 排程使用 UTC 時間：台北時間 − 8 小時。整點附近 GitHub 較忙，可能延遲 5～20 分鐘。
+    - cron: "0 1 * * *"     # 美股：每天台北 09:00（美股收盤後）
+    - cron: "0 15 * * *"    # 台股：每天台北 23:00（收盤、三大法人、期貨籌碼都已公布；可接著在夜盤操作微台）
+    - cron: "30 15 * * *"   # 美股：每天台北 23:30（美股開盤後）
+    # 回測：距上次超過 7 天時，排程會自動重跑一次（也可手動 Run workflow 填 force）
+  push:
+    branches: [main]
+    paths:                       # 編輯持股、設定、程式或匯入資料後自動重算
+      - "data/transactions.yaml"
+      - "data/import/**"
+      - "config/**"
+      - "monitor/**"
+  workflow_dispatch:
+    inputs:
+      backtest:
+        description: "回測：auto（需要時才跑）/ force（強制重新回測）/ skip（略過）"
+        default: "auto"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: monitor-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: 安裝套件
+        run: pip install -r requirements.txt
+
+      - name: 抓資料 → 訊號 →（需要時）回測 → README
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+          PYTHONUNBUFFERED: "1"
+          BACKTEST: ${{ github.event.inputs.backtest || 'auto' }}
+        run: python -m monitor update --mode full --charts auto --backtest "$BACKTEST"
+
+      - name: 提交更新
+        run: |
+          git config user.name "monitor-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for p in README.md docs/img data/state data/cache backtest_results config/strategy_selected.json; do
+            if [ -e "$p" ]; then git add "$p"; fi
+          done
+          if git diff --cached --quiet; then echo "沒有變更"; exit 0; fi
+          git commit -m "🤖 監測更新 $(TZ=Asia/Taipei date +'%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" && git push && break
+            sleep 7
+          done
