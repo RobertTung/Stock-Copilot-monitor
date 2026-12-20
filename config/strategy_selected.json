@@ -1,0 +1,55 @@
+{
+  "TW": {
+    "combo": {
+      "regime": "ma120",
+      "crash": "none",
+      "trim": "none",
+      "rebuy": "ma20",
+      "left": "bias60",
+      "right": "donchian",
+      "filter": "none",
+      "exit_level": 0.0,
+      "max_trim": 0.0,
+      "left_stop": false,
+      "trim_step": 0.05,
+      "left_first": 0.12,
+      "left_gap": 0.03,
+      "left_share": 0.55,
+      "hedge_rule": "dd30@ma60",
+      "hedge_ratio": 1.0
+    },
+    "source": "optimizer",
+    "selected_at": "2026-12-20 13:43",
+    "data_span": "1998-01-03 ~ 2026-12-18",
+    "full_history": true,
+    "chips_included": false,
+    "locked": false,
+    "note": "以 30 年價格資料最佳化（此次沒有足夠的籌碼資料）；GitHub Actions 取得外資／期貨／融資籌碼後會自動把籌碼濾網納入再最佳化一次並鎖定"
+  },
+  "US": {
+    "combo": {
+      "regime": "ma120",
+      "crash": "sigma",
+      "trim": "boll_rsi",
+      "rebuy": "ma20",
+      "left": "vix_fear",
+      "right": "ma20_macd",
+      "filter": "none",
+      "exit_level": 0.0,
+      "max_trim": 0.4,
+      "left_stop": false,
+      "trim_step": 0.2,
+      "left_first": null,
+      "left_gap": 0.03,
+      "left_share": null,
+      "hedge_rule": "none",
+      "hedge_ratio": 1.0
+    },
+    "source": "optimizer",
+    "selected_at": "2026-12-20 13:43",
+    "data_span": "2008-11-03 ~ 2026-12-18",
+    "full_history": false,
+    "chips_included": null,
+    "locked": false
+  }
+}

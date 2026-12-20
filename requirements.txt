@@ -1,0 +1,8 @@
+# GitHub Actions 自動執行用（本機執行也用這份）
+pandas>=2.1
+numpy>=1.26
+requests>=2.31
+pyyaml>=6.0
+lxml>=5.0
+matplotlib>=3.8
+yfinance>=0.2.54

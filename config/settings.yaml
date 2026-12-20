@@ -1,0 +1,224 @@
+# ============================================================
+#  台股美股監測系統 — 設定檔（可直接在 GitHub 網頁上編輯）
+#  修改後 push，GitHub Actions 會自動重新計算並更新 README
+# ============================================================
+
+app:
+  title: 台股美股監測系統
+  timezone: Asia/Taipei
+
+# ---------- 監測主體：用「大盤指數」判斷多空（持股都是槓桿 ETF，直接分析持股容易失真） ----------
+markets:
+  TW:
+    name: 台股
+    flag: "🇹🇼"
+    index: "^TWII"            # 台股加權指數
+    index_name: 加權指數
+    proxy:                     # 回測用的槓桿 ETF 模擬參數（以指數日報酬 × 槓桿）
+      symbol: "00685L"
+      leverage: 2
+      expense_ratio: 0.010     # 年化管理費等
+      financing_rate: 0.015    # 槓桿融資成本（年化；實際成本 = (槓桿-1) × 此利率）
+      financing_spread: 0.0
+      dividend_yield: 0.030    # 加權指數為「價格指數」不含股息；期貨型正2 隱含股息，回測時補回
+    trade_cost: 0.0025         # 單邊交易成本（手續費 + ETF 證交稅 + 滑價）
+    cash_rate: 0.015           # 空手時現金年利率（回測用）
+    chips: true                # 是否使用籌碼資料（三大法人、外資台指期未平倉、融資）
+    thresholds:
+      sigma_k: 3.0             # 黑天鵝：單日跌幅 ≥ 3 倍「60 日日報酬標準差」
+      drop5d: 0.07             # 黑天鵝：5 日累計跌幅 ≥ 7%
+      vix_crash: 30            # 黑天鵝：VIX ≥ 30 且較 20 日均值暴增 30%
+      dd_exit: 0.12            # 「回檔幅度」模型：距 52 週高點回檔 ≥ 12% 出場
+      dd_left: [0.15, 0.22, 0.30]        # 左側分批：回檔 15% / 22% / 30%
+      bias60_left: [0.07, 0.11, 0.15]    # 左側分批：季線負乖離 7% / 11% / 15%
+      left_spacing: 0.04       # 事件型左側訊號：每批至少比上一批低 4%
+      left_stop: 0.15          # （組合有開啟時）左側最後一批再跌 15% → 左側部位停損
+  US:
+    name: 美股
+    flag: "🇺🇸"
+    index: "^SOX"             # 費城半導體指數
+    index_name: 費城半導體
+    proxy:
+      symbol: "SOXL"
+      leverage: 3
+      expense_ratio: 0.009
+      financing_rate: null     # null = 使用美國 3 個月國庫券利率（FRED DTB3）
+      financing_spread: 0.003
+      dividend_yield: 0.0
+    trade_cost: 0.0010
+    cash_rate: null            # null = 使用 3 個月國庫券利率
+    chips: false
+    thresholds:
+      sigma_k: 3.0
+      drop5d: 0.12
+      vix_crash: 30
+      dd_exit: 0.18
+      dd_left: [0.25, 0.35, 0.45]
+      bias60_left: [0.12, 0.18, 0.24]
+      left_spacing: 0.06
+      left_stop: 0.25
+
+# ---------- 持股標的（交易紀錄在 data/transactions.yaml） ----------
+holdings:
+  "00685L":
+    yahoo: "00685L.TW"
+    name: 群益台灣加權正2
+    market: TW
+    currency: TWD
+    lot: 1000                # 1 張 = 1000 股
+    unit: 張
+    cash_account: CASH_TW
+    sleeve_weight: 1.0
+    can_buy: true
+    can_sell: true
+  "SOXL":
+    yahoo: "SOXL"
+    name: 費半三倍做多
+    market: US
+    currency: USD
+    lot: 1
+    unit: 股
+    cash_account: CASH_US
+    sleeve_weight: 0.55      # 美股資金在 SOXL / MUU 間的配置比例（依目前市值約 55:45）
+    can_buy: true
+    can_sell: true
+  "MUU":
+    yahoo: "MUU"
+    name: 美光兩倍做多
+    market: US
+    currency: USD
+    lot: 1
+    unit: 股
+    cash_account: CASH_US
+    sleeve_weight: 0.45
+    can_buy: true
+    can_sell: true
+    underlying: "MU"
+    proxy_leverage: 2
+  "MU":
+    yahoo: "MU"
+    name: 美光（RSU / ESPP）
+    market: US
+    currency: USD
+    lot: 1
+    unit: 股
+    cash_account: CASH_MU
+    sleeve_weight: 0.0
+    can_buy: false           # 只賣不買
+    can_sell: true
+    sell_only: true
+
+cash_accounts:
+  CASH_TW: {currency: TWD, name: 台股可投入現金（00685L 資金池）}
+  CASH_US: {currency: USD, name: 美股現金（SOXL / MUU 資金池）}
+  CASH_MU: {currency: USD, name: MU 賣出所得（不再買回 MU）}
+
+rsu:
+  auto_vest: true            # 歸屬日一到自動把股數加入 MU 持股（不用記交易）
+  symbol: MU
+  schedule:                  # 歸屬日: 股數（共 38 股；之後有新的 RSU 直接往下加一行）
+    2027-02-01: 1
+    2027-05-01: 2
+    2027-08-01: 1
+    2027-08-18: 5
+    2027-09-15: 2
+    2027-10-13: 3
+    2027-11-01: 2
+    2028-01-13: 1
+    2028-02-01: 1
+    2028-04-13: 1
+    2028-05-01: 1
+    2028-07-13: 1
+    2028-08-01: 2
+    2028-10-13: 1
+    2028-11-01: 1
+    2029-02-01: 1
+    2029-04-13: 1
+    2029-05-01: 2
+    2029-07-13: 1
+    2029-08-01: 1
+    2029-10-13: 1
+    2029-11-01: 2
+    2030-01-13: 1
+    2030-04-13: 1
+    2030-07-13: 1
+    2030-10-13: 1
+
+# ---------- 額外監測（只顯示，不影響訊號） ----------
+extra_watch:
+  "^GSPC": S&P 500
+  "^IXIC": NASDAQ 綜合
+  "^VIX": VIX 恐慌指數
+  "MU": 美光 MU
+  "TWD=X": 美元兌台幣
+
+# ---------- 回測與最佳化 ----------
+backtest:
+  history_start: "1990-01-01"
+  windows_years: [3, 5, 10, 15, 20, 25, 30]
+  min_window_coverage: 0.90  # 視窗資料涵蓋率 ≥ 90% 才計算（例如台股 Yahoo 資料從 1997/07 開始）
+  signal_eval_days: 20       # 訊號勝率：買進訊號後 20 個交易日上漲 / 賣出訊號後 20 日下跌 = 勝
+  execution_lag: 1           # 收盤產生訊號 → 隔天收盤成交（保守）
+  score_weights:             # 綜合分數權重：報酬（超額年化報酬）/ 勝率 / 風險（最大回撤、Calmar）
+    return: 0.45
+    win_rate: 0.35
+    risk: 0.20
+  top_k: 6                   # 分段最佳化每段保留前幾名
+  auto_apply: true           # 回測後自動套用最佳組合（strategy_selected.json 中 locked: true 則不覆蓋）
+  # 參數掃描（最佳化第5段）：調節比例 × 次數、左側規則 × 第一批門檻 × 分批間距
+  # 調節比例上限 20%：再大就變成「部分出場」；延伸測試（費半）25%~50% 每年只多 0.1~0.2%，且近 3~5 年反而較差
+  param_sweep_enabled: true
+  param_sweep:
+    US:
+      trim_steps: [0.025, 0.05, 0.075, 0.10, 0.15, 0.20]
+      trim_counts: [1, 2, 3]
+      event_gaps: [0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10, 0.12, 0.15]
+      bias60_first: [0.06, 0.08, 0.10, 0.12, 0.15]
+      bias60_gap: [0.03, 0.04, 0.06, 0.08, 0.10]
+      dd_first: [0.15, 0.20, 0.25, 0.30]
+      dd_gap: [0.05, 0.08, 0.10, 0.12, 0.15]
+      left_shares: [0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80]  # 左右側比例候選（左側）
+    TW:
+      trim_steps: [0.025, 0.05, 0.075, 0.10, 0.15, 0.20]
+      trim_counts: [1, 2, 3]
+      event_gaps: [0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10]
+      bias60_first: [0.04, 0.06, 0.08, 0.10, 0.12]
+      bias60_gap: [0.02, 0.03, 0.04, 0.06, 0.08]
+      dd_first: [0.10, 0.15, 0.20, 0.25]
+      dd_gap: [0.04, 0.06, 0.08, 0.10]
+      left_shares: [0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80]  # 左右側比例候選（左側）
+
+# ---------- 期貨空單避險（台股：微台 → 熟練後改小台） ----------
+futures:
+  enabled: true
+  market: TW                 # 只用來避險台股 00685L
+  instrument: TMF            # TMF＝微型臺指（每點 10 元）；熟練後改 MTX＝小型臺指（每點 50 元，1 口＝5 口微台）
+  hedge_leverage: 2.0        # 00685L 為 2 倍槓桿 → 1 元持股＝2 元加權指數曝險
+  basis: all                 # all＝鎖住全部 00685L；left＝只鎖左側摸底部位
+  buffer_pct: 0.08           # 每口除了原始保證金，另備「契約價值 8%」當緩衝（約可承受指數反彈 8% 不被追繳）
+  carry_cost: 0.015          # 空單持有成本（逆價差＝股利 − 資金成本），年化 1.5%
+  slippage_ticks: 1          # 每次成交估 1 檔滑價
+  roll_days_before: 2        # 結算日（第 3 個星期三）前 2 個交易日提醒轉倉
+  min_adjust_contracts: 1    # 建議口數與持有口數差 ≥ 1 口才提示調整
+  max_margin_calls: 3        # 回測中被追繳（強制回補）超過 3 次的規則不採用
+  default_rule: dd30@ma60    # 沒有足夠歷史可最佳化時的預設規則
+  cash_account: CASH_TW      # 期貨保證金視為台股資金池的一部分（轉到期貨帳戶的錢不用另外記錄）
+  # 回測時與左右側比例一起比較的避險規則（代碼說明見 docs/STRATEGY.md）
+  hedge_rules: [none, dd20@ma60, dd25@ma60, dd30@ma60, dd35@ma60, dd40@ma60, lfail10@ma60, lfail15@ma60, bear_ma60, bear_ma20]
+  hedge_ratios: [0.5, 1.0]
+  contracts:                 # 保證金：期交所 2026/08/12 公告（GitHub 執行時會自動抓最新公告，抓不到才用這裡）
+    TMF: {mult: 10, margin: 35050, maint: 26900, fee: 20}      # fee＝單邊手續費（元／口，依你的期貨商調整）
+    MTX: {mult: 50, margin: 175250, maint: 134500, fee: 40}
+    TX: {mult: 200, margin: 701000, maint: 538000, fee: 60}
+
+# ---------- 操作建議 ----------
+action:
+  min_rebalance_pct: 0.04    # 目標與實際部位差距 < 4% 時不建議交易（避免來回洗）
+  trim_step: 0.05            # 預設每次調節比例（實際使用值以 strategy_selected.json 的回測最佳值為準）
+  left_share: 0.60           # 空頭時資金分配預設：左側（摸底）60%
+  right_share: 0.40          #                 右側（V 轉／突破確認）40%
+                             # 資料滿 30 年時，回測會在 20%～80% 間挑「分段最大落差最小」的比例，
+                             # 寫進 strategy_selected.json 的 left_share（以那個為準；沒有才用這裡）
+  left_steps: 3              # 左側分 3 批（60% 時每批 20%）
+  right_steps: 2             # 右側分 2 批（40% 時每批 20%）
+
