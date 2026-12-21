@@ -5,11 +5,10 @@ import math
 from datetime import datetime
 from urllib.parse import quote
 
-import numpy as np
 import pandas as pd
 
 from . import strategy as S
-from .config import IMG_DIR, ROOT, TZ_TW
+from .config import IMG_DIR, ROOT, TZ_TW, load_selected
 
 ALERT_ORDER = {"CAUTION": 0, "WARNING": 1, "IMPORTANT": 2, "NOTE": 3, "TIP": 4}
 COLOR_HEX = {"green": "2E7D32", "yellow": "F9A825", "orange": "EF6C00", "red": "C62828", "blue": "1565C0"}
@@ -53,14 +52,15 @@ def _money(x, cur):
 # ---------------------------------------------------------------------------
 # 圖表
 # ---------------------------------------------------------------------------
-def make_charts(snap: dict, summary: dict | None, markets: set | None = None, backtest: bool = True) -> dict:
-    """markets＝要重畫走勢圖的市場（None＝全部）；backtest＝是否重畫回測圖。"""
+def make_charts(snap: dict, markets: set | None = None) -> dict:
+    """近一年走勢圖；markets＝要重畫的市場（None＝全部）。回測圖已不放 README，不再產生。"""
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     files = {}
+    IMG_DIR.mkdir(parents=True, exist_ok=True)
     names = {"TW": "TAIEX", "US": "PHLX Semiconductor (SOX)"}
     for mk, m in snap["markets"].items():
         if markets is not None and mk not in markets:
@@ -110,37 +110,6 @@ def make_charts(snap: dict, summary: dict | None, markets: set | None = None, ba
         fig.savefig(p)
         plt.close(fig)
         files[mk] = p
-    if summary and backtest:
-        from .config import RESULTS_DIR
-
-        for mk in summary.get("markets", {}):
-            fp = RESULTS_DIR / f"{mk}_equity.csv"
-            if not fp.exists():
-                continue
-            eq = pd.read_csv(fp, index_col=0, parse_dates=True)
-            if len(eq) < 30:
-                continue
-            fig, (ax, ax2) = plt.subplots(2, 1, figsize=(11, 5.6), sharex=True,
-                                          gridspec_kw={"height_ratios": [3, 1]}, dpi=90)
-            s_ = eq["strategy"] / eq["strategy"].iloc[0]
-            b_ = eq["buy_hold"] / eq["buy_hold"].iloc[0]
-            ax.plot(eq.index, s_, color="#1E88E5", lw=1.6, label="Strategy (model)")
-            ax.plot(eq.index, b_, color="#9E9E9E", lw=1.2, label="Buy & hold leveraged ETF (proxy)")
-            ax.set_yscale("log")
-            ax.legend(loc="upper left", fontsize=8)
-            ax.grid(alpha=0.25, which="both")
-            ax.set_title(f"{names.get(mk, mk)} -> {'00685L (2x)' if mk == 'TW' else 'SOXL (3x)'}  backtest (log scale)",
-                         fontsize=11)
-            ax2.fill_between(eq.index, (s_ / s_.cummax() - 1) * 100, 0, color="#1E88E5", alpha=0.35, label="Strategy DD")
-            ax2.plot(eq.index, (b_ / b_.cummax() - 1) * 100, color="#9E9E9E", lw=0.8, label="Buy&hold DD")
-            ax2.set_ylabel("Drawdown %", fontsize=8)
-            ax2.legend(loc="lower left", fontsize=7)
-            ax2.grid(alpha=0.25)
-            fig.tight_layout()
-            p = IMG_DIR / f"backtest_{mk}.png"
-            fig.savefig(p)
-            plt.close(fig)
-            files[f"bt_{mk}"] = p
     return files
 
 
@@ -160,6 +129,30 @@ def _action_cell(s: dict, settings: dict) -> str:
     return "⏸️ 續抱／不動作"
 
 
+def _live_tag(m: dict) -> str:
+    lv = m.get("live")
+    return f"（⏳盤中 {_n(lv['price'])}，{_p(lv['chg_pct'], 2)}）" if lv else ""
+
+
+def _timing_block(mks: dict) -> list[str]:
+    """訊號日 → 操作日：每個市場「依哪一天收盤的訊號、在哪個時段操作」。"""
+    rows = []
+    for mk, m in mks.items():
+        ns = m.get("next_session")
+        if not ns:
+            continue
+        sd = m["date"][5:].replace("-", "/") + ("（美東）" if mk == "US" else " ")
+        now = "　👈 **現在就是這個時段**" if ns.get("state") == "open" else ""
+        rows.append(f"| {m['flag']} {m['index_name']} | {sd}收盤 | **{ns['text']}**{now} |")
+    if not rows:
+        return []
+    return ["**⏰ 什麼時候操作？**（訊號用收盤價確認 → 下一個交易時段才下單）\n",
+            "| 市場 | 依據（訊號日） | 👉 操作時段（操作日） |", "|---|---|---|", *rows,
+            "\n<sub>回測也假設「訊號日的下一個交易日收盤成交」，所以回測數字已包含這一天的落差；當天任何時間下單都可以。"
+            "錯過那一天也不會漏：上表會一直比對模型目標和你的實際持股，直到你在 transactions.yaml 記錄成交。"
+            "台北 09:00 更新時台股可能剛開盤、23:00／23:30 更新時美股在盤中：盤中價格只拿來估算張數和預警，不改變訊號。</sub>\n"]
+
+
 def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict) -> str:
     now = datetime.now(TZ_TW).strftime("%Y-%m-%d %H:%M")
     app = settings.get("app", {})
@@ -168,7 +161,7 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
     L.append("<!-- 本檔由系統自動產生（python -m monitor update），請勿手動編輯；設定請改 config/settings.yaml -->")
     L.append('<div align="center">\n')
     L.append(f"# 📊 {app.get('title', '台股美股監測系統')}\n")
-    dates = "　｜　".join(f"{m['flag']} {m['index_name']}資料至 **{m['date']}**" for m in mks.values())
+    dates = "　｜　".join(f"{m['flag']} {m['index_name']}收盤資料至 **{m['date']}**{_live_tag(m)}" for m in mks.values())
     L.append(f"**更新：{now}（台北）**　｜　{dates}\n")
     bl = []
     for mk, m in mks.items():
@@ -203,14 +196,25 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
     L.append("")
     L.append("<sub>部位% = 資金池（持股市值＋該池現金）已投入的比例。台股池 = 00685L＋台股現金；美股池 = SOXL＋MUU＋美股現金"
              "（兩檔依 settings.yaml 的 sleeve_weight 分配）。差距小於 4% 不建議交易。</sub>\n")
+    L.extend(_timing_block(mks))
 
     for mk, m in mks.items():
         lines = [f"**{m['flag']} {m['name']}｜{m['index_name']} {_n(m['close'])}（{_p(m['chg_pct'], 2)}）→ "
                  f"{m['status']['emoji']} {m['status']['title']}，模型目標部位 {m['target']:.0%}**"]
+        ns = m.get("next_session") or {}
         if m["today_events"]:
-            lines.append("今日訊號：" + "、".join(e["label"] for e in m["today_events"]))
+            lines.append(f"🆕 {m['date']}{'（美東）' if mk == 'US' else ' '}收盤新訊號："
+                         + "、".join(e["label"] for e in m["today_events"])
+                         + (f" → 👉 {ns['text']} 操作" if ns else ""))
         else:
-            lines.append("今日無新訊號，維持目標部位。")
+            lines.append(f"{m['date']}{'（美東）' if mk == 'US' else ' '}收盤無新訊號，維持目標部位。")
+        lv = m.get("live")
+        if lv:
+            lines.append(f"⏳ 盤中（台北 {lv['time']} 擷取，報價可能延遲）{m['index_name']} {_n(lv['price'])}"
+                         f"（{_p(lv['chg_pct'], 2)}）：訊號以收盤為準，盤中不改變上面的建議。")
+            if lv["events"]:
+                lines.append("⚡ 若收盤維持在這個價位，將觸發：" + "、".join(e["label"] for e in lv["events"])
+                             + "（收盤確認後，下一個交易日才操作）")
         if m["mode"] == "DEF" and m.get("last_defense_event"):
             e = m["last_defense_event"]
             lines.append(f"空頭防守自 {e['date']}（{e['label']}，指數 {_n(e['index_close'])}）起；"
@@ -238,6 +242,8 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
         days = (v["vest_date"] - pd.Timestamp(datetime.now(TZ_TW).date())).days
         if days <= 30:
             warns.append((3, "NOTE", f"🇺🇸 MU RSU 將於 {v['vest_date']:%Y-%m-%d}（{days} 天後）歸屬 {int(v['shares'])} 股，系統會自動加入持股。"))
+    for t in _lock_notes(settings, summary):  # 策略還沒鎖定時才提醒（之後可能再最佳化一次）
+        warns.append((3, "NOTE", t))
     if warns:
         L.append("### ⚠️ 注意事項\n")
         warns.sort()
@@ -247,7 +253,7 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
                 L.append(_alert(lvl, ["- " + t for t in items]))
 
     # ---------------- 期貨空單避險 ----------------
-    L.extend(_hedge_section(settings, snap, summary))
+    L.extend(_hedge_section(settings, snap))
 
     # ---------------- 關鍵價位 ----------------
     L.append("## 🎯 關鍵價位（收盤確認才算數）\n")
@@ -312,104 +318,51 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
     L.append("")
     L.append(f"**總資產約 NT$ {snap['total_twd']:,.0f}**（美元匯率 {snap['fx']:.2f}）\n")
 
-    # ---------------- RSU ----------------
+    # ---------------- RSU（只顯示下一次，完整時程收摺） ----------------
     v = snap["vests"]
     if len(v):
-        L.append("## 📅 MU RSU 歸屬時程（到期自動加入持股）\n")
+        today = pd.Timestamp(datetime.now(TZ_TW).date())
+        r0 = v.iloc[0]
+        n0, tot = int(r0["shares"]), int(v["shares"].sum())
+        L.append("## 📅 MU RSU 歸屬（到期自動加入持股）\n")
+        L.append(f"下次：**{r0['vest_date']:%Y-%m-%d}　{n0} 股**（{(r0['vest_date'] - today).days} 天後）"
+                 + (f"　｜　之後還有 {len(v) - 1} 次、共 {tot - n0} 股" if len(v) > 1 else "") + "\n")
+        L.append("<details><summary>完整時程</summary>\n")
         L.append("| 歸屬日 | 股數 | 距今 |")
         L.append("|---|---:|---:|")
-        today = pd.Timestamp(datetime.now(TZ_TW).date())
         for _, r in v.iterrows():
             L.append(f"| {r['vest_date']:%Y-%m-%d} | {int(r['shares'])} | {(r['vest_date'] - today).days} 天 |")
         L.append("\n<sub>完整時程：`config/settings.yaml` 的 `rsu.schedule`。MU 規則：只賣不買；費半轉空頭防守時建議賣出。</sub>\n")
-
-    # ---------------- 回測 ----------------
-    L.append("## 🧪 回測結果（3 / 5 / 10 / 15 / 20 / 25 / 30 年）\n")
-    if not summary or not summary.get("markets"):
-        L.append("> [!NOTE]\n> 回測尚未執行。GitHub Actions 第一次執行時會自動下載 30 年資料並完成回測與組合最佳化。\n")
-    else:
-        L.append(f"<sub>回測時間：{summary.get('generated_at', '—')}｜槓桿 ETF 以「指數日報酬 × 槓桿 − 費用 − 融資成本」模擬；"
-                 "收盤訊號、隔日收盤成交；訊號勝率 = 買進後 20 日上漲／賣出後 20 日下跌的比例；交易勝率 = 每次賣出相對平均成本為正的比例。</sub>\n")
-        for mk in settings["markets"]:
-            sm = summary["markets"].get(mk)
-            mm = settings["markets"][mk]
-            if not sm:
-                L.append(f"### {mm['flag']} {mm['index_name']} → {mm['proxy']['symbol']}\n")
-                L.append(_pending_note(mk, mm, summary))
-                continue
-            L.append(f"### {mm['flag']} {mm['index_name']} → {mm['proxy']['symbol']}（{mm['proxy']['leverage']} 倍）"
-                     f"　資料 {sm['data_start']} ~ {sm['data_end']}（{sm['span_years']} 年）\n")
-            if sm.get("manual"):
-                L.append(f"<sub>📥 其中 {sm['manual'][0]} ~ {sm['manual'][1]}（{sm['manual'][2]:,} 筆）使用 data/import 的自備 CSV，"
-                         "其餘日期由 Yahoo／FinMind／證交所補上。</sub>\n")
-            L.append("| 期間 | 策略年化 | 買進持有年化 | 策略最大回撤 | 持有最大回撤 | 訊號勝率 | 交易勝率 | 訊號數 | 平均持股 |")
-            L.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
-            for w in sm["windows"]:
-                if not w.get("available"):
-                    L.append(f"| {w['years']} 年 | ⏳ 資料不足 | | | | | | | |")
-                    continue
-                better = "🟢" if w["cagr"] > w["bh_cagr"] else "🔴"
-                L.append(f"| {w['years']} 年<sub>（{w['start'][:7]}起）</sub> | {better} **{_p(w['cagr'])}** | {_p(w['bh_cagr'])} | "
-                         f"{_p(w['mdd'], 0)} | {_p(w['bh_mdd'], 0)} | {_p(w['win_rate'], 0, False)}"
-                         f"<sub>（{w['wins']}/{w['judged']}）</sub> | {_p(w['trade_win_rate'], 0, False)} | {w['signals']} | {_p(w['exposure'], 0, False)} |")
-            if sm.get("muu_windows"):
-                L.append("\n<details><summary>MUU（美光 2 倍）以同一套費半訊號操作的回測</summary>\n")
-                L.append("| 期間 | 策略年化 | 持有年化 | 策略回撤 | 持有回撤 | 訊號勝率 |")
-                L.append("|---|---:|---:|---:|---:|---:|")
-                for w in sm["muu_windows"]:
-                    if w.get("available"):
-                        L.append(f"| {w['years']} 年 | {_p(w['cagr'])} | {_p(w['bh_cagr'])} | {_p(w['mdd'], 0)} | {_p(w['bh_mdd'], 0)} | {_p(w['win_rate'], 0, False)} |")
-                L.append("\n</details>\n")
-            L.append("")
-            L.append(f"**🏆 最佳組合**（{'分段最佳化 ' + str(sm.get('evaluated', 0)) + ' 組' if sm.get('evaluated') else '使用中組合'}）：\n")
-            L.append("| 模組 | 設定 |")
-            L.append("|---|---|")
-            for k_, v_ in S.describe_combo(sm["combo"], mm["thresholds"], int(settings.get("action", {}).get("left_steps", 3)),
-                                           S.ActionCfg.from_settings(settings)):
-                L.append(f"| {k_} | {v_} |")
-            L.append("")
-            if sm.get("chips_included") is False:
-                L.append("> [!IMPORTANT]\n> 這次最佳化只比較了技術面＋VIX 組合：籌碼資料只有 "
-                         f"{_chip_span(sm)}（需 ≥ 3 年），外資／期貨／融資濾網尚未納入。"
-                         "GitHub Actions 下載籌碼後會自動再最佳化一次並鎖定。\n")
-            elif sm.get("chips_from"):
-                L.append(f"<sub>籌碼資料自 {sm['chips_from']} 起（更早期間籌碼濾網視為中性）。</sub>\n")
-            if sm.get("stale"):
-                err = (summary.get("errors") or {}).get(mk)
-                L.append("> [!WARNING]\n> 這次回測沒有完成" + (f"（{err}）" if err else "（資料暫時不足）")
-                         + "，以上沿用上一次的回測結果；下次排程會自動重跑。\n")
-            if not sm.get("full_history"):
-                L.append("> [!NOTE]\n> 本次回測資料不足 30 年，部分長期間顯示「資料不足」；GitHub Actions 取得完整歷史後會自動重新最佳化並鎖定。\n")
-            if f"bt_{mk}" in charts:
-                L.append(f"![{mk} backtest](docs/img/backtest_{mk}.png)\n")
-
-    # ---------------- 參數掃描 ----------------
-    if summary and summary.get("markets"):
-        L.extend(_sweep_section(settings, summary, charts))
+        L.append("</details>\n")
 
     # ---------------- 近期訊號 ----------------
     L.append("## 📜 近期模型訊號\n")
-    L.append("| 日期 | 市場 | 訊號 | 指數 | 部位變化 |")
-    L.append("|---|---|---|---:|---|")
+    L.append("| 訊號日（收盤確認） | 👉 操作日 | 市場 | 訊號 | 指數（訊號日收盤） | 部位變化 |")
+    L.append("|---|---|---|---|---:|---|")
     evs = []
     for mk, m in mks.items():
         for e in m["events"]:
-            evs.append((e["date"], m["flag"], e))
-    for d, fl, e in sorted(evs, key=lambda x: x[0], reverse=True)[:14]:
-        L.append(f"| {d} | {fl} | {e['label']} | {_n(e['index_close'])} | {e['before']:.0%} → **{e['after']:.0%}** |")
-    L.append("")
+            evs.append((e["date"], m, e))
+    for d, m, e in sorted(evs, key=lambda x: x[0], reverse=True)[:14]:
+        ex = e.get("exec_date")
+        ns = m.get("next_session") or {}
+        ex_txt = ex if ex else f"⏭️ **{ns.get('short', '下一個交易日')}**"
+        L.append(f"| {d} | {ex_txt} | {m['flag']} | {e['label']} | {_n(e['index_close'])} | {e['before']:.0%} → **{e['after']:.0%}** |")
+    L.append("\n<sub>訊號日＝收盤價確認訊號的那天（🇺🇸 是美東日期，台北時間隔天清晨才收盤）；操作日＝下一個交易日（⏭️＝還沒到，遇休市順延）。"
+             "回測一律以操作日收盤價成交，所以回測的報酬與勝率已經包含這一天的落差。</sub>\n")
 
-    # ---------------- 圖 ----------------
-    L.append("## 📈 走勢圖（紅底＝空頭防守期間；▲買進 ▼賣出；虛線＝關鍵價位）\n")
-    for mk in mks:
-        if mk in charts:
+    # ---------------- 更多資訊（全部收摺，點開才顯示） ----------------
+    L.append("## 📂 更多資訊（點開查看）\n")
+    L.append("✍️ **下單後記一筆**：打開 [`data/transactions.yaml`](data/transactions.yaml) → 右上角 ✏️ → 最下面加一行 → "
+             "**Commit changes**，約 1～3 分鐘後 README 自動重算。\n")
+    shown = [mk for mk in mks if mk in charts]
+    if shown:
+        L.append("<details><summary>📈 走勢圖（近一年；紅底＝空頭防守、▲買進 ▼賣出、虛線＝關鍵價位）</summary>\n")
+        for mk in shown:
             L.append(f"![{mk}](docs/img/chart_{mk}.png)\n")
-
-    # ---------------- 使用方式 ----------------
-    L.append("## ✍️ 如何更新持股（下單後記一筆）\n")
-    L.append("1. 打開 [`data/transactions.yaml`](data/transactions.yaml) → 右上角 ✏️（Edit this file）。")
-    L.append("2. 在最下面加一行：`  - 日期, 代號, 動作, 數量, 價格, 手續費, 備註` → **Commit changes**。")
-    L.append("3. 約 1～3 分鐘後 README 自動重算（Actions 分頁可看進度）。\n")
+        L.append("</details>\n")
+    L.append("<details><summary>✍️ 記錄格式與範例（買賣、微台空單、存提現金、RSU）</summary>\n")
+    L.append("每行格式：`  - 日期, 代號, 動作, 數量, 價格, 手續費, 備註`（Actions 分頁可看重算進度）\n")
     L.append("```yaml\n"
              "  - 2027-01-05, 00685L, SELL, 207張, 7.70, 1600, 範例：依建議減碼\n"
              "  - 2027-01-05, SOXL, SELL, 354, 45.10, 0, 範例\n"
@@ -425,15 +378,19 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
     L.append("| `VEST`／`DIV`／`SPLIT` | RSU／ESPP 入帳、現金股利、分割合併 | 股數／金額／比例 |")
     L.append("\n<sub>賣出 00685L 的錢與期貨損益自動計入台股資金池 `CASH_TW`；賣出 SOXL／MUU 的錢進 `CASH_US`。"
              "MU 的 RSU 依 `config/settings.yaml` 的 `rsu.schedule` 到期自動入帳。轉倉＝回補舊月份＋做空新月份兩筆。</sub>\n")
-    L.append("📘 部署與設定：[docs/SETUP.md](docs/SETUP.md)　｜　🧭 策略邏輯與回測假設：[docs/STRATEGY.md](docs/STRATEGY.md)\n")
-    L.append("<details><summary>⚙️ 資料來源狀態</summary>\n")
-    if snap.get("status"):
-        for lvl, msg in snap["status"]:
+    L.append("</details>\n")
+    L.extend(_strategy_section(settings, summary))
+    st_list = snap.get("status") or []
+    n_warn = sum(1 for lvl, _ in st_list if lvl != "info")
+    L.append(f"<details><summary>⚙️ 資料來源狀態（{'⚠️ ' + str(n_warn) + ' 項提醒' if n_warn else '✅ 正常'}）</summary>\n")
+    if st_list:
+        for lvl, msg in st_list:
             L.append(f"- {'⚠️' if lvl != 'info' else 'ℹ️'} {msg}")
     else:
         L.append("- ✅ 所有資料來源正常")
     L.append("\n價格：Yahoo Finance（備援 FRED／證交所）｜籌碼：FinMind、證交所、期交所｜總經：FRED\n")
     L.append("</details>\n")
+    L.append("📘 部署與設定：[docs/SETUP.md](docs/SETUP.md)　｜　🧭 策略邏輯與回測假設：[docs/STRATEGY.md](docs/STRATEGY.md)\n")
     L.append("---\n<sub>⚠️ 本系統為個人研究工具，依使用者設定的規則與歷史回測產生訊號，不保證未來績效，亦非投資建議。"
              "槓桿 ETF 波動與耗損極大，請自行評估風險。</sub>\n")
     return "\n".join(L)
@@ -441,109 +398,6 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
 
 def write_readme(text: str) -> None:
     (ROOT / "README.md").write_text(text, encoding="utf-8")
-
-
-def _sweep_section(settings: dict, summary: dict, charts: dict) -> list[str]:
-    L = ["## 🎛️ 最佳調節比例 × 左側分批間距 × 左右側比例（回測參數掃描）\n"]
-    L.append("<sub>方法：以使用中的組合為基礎，掃描「每次調節比例 × 最多次數」與「左側規則 × 第一批門檻 × 分批間距」；"
-             "分數＝報酬45%＋勝率35%＋風險20%（各視窗平均後排名）；選擇時與相鄰參數平均（避免挑到單一尖峰），"
-             "並以前後半段資料做樣本內／樣本外驗證。左右側比例另以「分段最大落差最小」挑選（見③）。</sub>\n")
-    for mk, mm in settings["markets"].items():
-        sm = summary["markets"].get(mk)
-        sw = (sm or {}).get("sweep")
-        L.append(f"### {mm['flag']} {mm['index_name']} → {mm['proxy']['symbol']}\n")
-        if not sw:
-            L.append("> [!NOTE]\n> 尚未掃描（資料不足）。GitHub Actions 取得完整歷史後，最佳化第 5 段會自動完成並顯示在這裡。\n")
-            continue
-        fin = sw["final"]
-        step, cnt = S.trim_step_of(fin), S.trim_count_of(fin)
-        no_trim = fin.get("trim") == "none" or cnt == 0
-        head = ("不做高檔調節（回測顯示調節會拉低報酬）" if no_trim else
-                f"每次調節 {S.fmt_pct(step)}、最多 {cnt} 次（累計 {S.fmt_pct(fin.get('max_trim'))}）")
-        shr = sw.get("share") or {}
-        if shr.get("applied") and shr.get("pick") is not None:
-            sh_head = f"｜左右側：左 {S.fmt_pct(shr['pick'])}／右 {S.fmt_pct(1 - shr['pick'])}"
-        elif shr:
-            sh_head = f"｜左右側：維持 {S.fmt_pct(shr.get('pref', 0.6))}／{S.fmt_pct(1 - shr.get('pref', 0.6))}（資料未滿 30 年）"
-        else:
-            sh_head = ""
-        L.append(f"**🏆 最佳：{head}｜左側：{sw.get('thresholds_desc', '')}{sh_head}**\n")
-        cmp = sw.get("compare")
-        if cmp:
-            pc = cmp["pref_combo"]
-            pls = S.left_share_of(pc, S.ActionCfg.from_settings(settings))
-            L.append(f"| 期間 | 原設定（調節 {S.fmt_pct(S.trim_step_of(pc))}×{S.trim_count_of(pc)}、左右 {pls * 100:.0f}／{(1 - pls) * 100:.0f}）年化 | 最佳 年化 | 原設定 最大回撤 | 最佳 最大回撤 | 原設定 訊號勝率 | 最佳 訊號勝率 |")
-            L.append("|---|---:|---:|---:|---:|---:|---:|")
-            for a, b in zip(cmp["pref_windows"], cmp["final_windows"]):
-                if not (a.get("available") and b.get("available")):
-                    continue
-                L.append(f"| {a['years']} 年 | {_p(a['cagr'])} | **{_p(b['cagr'])}** | {_p(a['mdd'], 0)} | **{_p(b['mdd'], 0)}** | "
-                         f"{_p(a['win_rate'], 0, False)} | **{_p(b['win_rate'], 0, False)}** |")
-            L.append("")
-        rows = sw.get("trim_by_step") or []
-        if rows:
-            ys = sorted({int(k.split("_")[1][:-1]) for r in rows for k in r if k.startswith("cagr_")})
-            lo, hi = (ys[0], ys[-1]) if ys else (None, None)
-            shown = sw.get("trim_rule_shown") or sw["trim_rule"]
-            L.append(f"**① 調節比例**（觸發條件：{S.TRIMS.get(shown, shown)}）"
-                     + ("：最佳是「不調節」，下表列出次佳觸發條件在各比例下的結果做對照" if no_trim else "") + "\n")
-            L.append(f"| 每次調節 | 最佳次數 | {hi}年年化 | {hi}年最大回撤 | {lo}年年化 | 訊號勝率 | 綜合分數 |")
-            L.append("|---:|:---:|---:|---:|---:|---:|---:|")
-            nr = sw.get("trim_none")
-            if nr:
-                L.append(f"| {'🏆 ' if no_trim else ''}不調節 | — | {_p(nr.get(f'cagr_{hi}y'))} | {_p(nr.get(f'mdd_{hi}y'), 0)} | {_p(nr.get(f'cagr_{lo}y'))} | "
-                         f"{_p(nr.get('win'), 0, False)} | {nr.get('smooth', nr.get('score', 0)):.2f} |")
-            for r in rows:
-                if r.get("count", 1) == 0 and nr:
-                    continue  # 「不調節」已在上一列
-                star = "🏆 " if (not no_trim and abs(r["step"] - step) < 1e-9) else ""
-                L.append(f"| {star}{S.fmt_pct(r['step'])} | {r['count']} | {_p(r.get(f'cagr_{hi}y'))} | {_p(r.get(f'mdd_{hi}y'), 0)} | "
-                         f"{_p(r.get(f'cagr_{lo}y'))} | {_p(r.get('win'), 0, False)} | {r.get('smooth', r.get('score', 0)):.2f} |")
-            th_ = rows[-1].get("trim_hit")
-            if th_ is not None:
-                L.append(f"\n<sub>調節訊號共 {rows[-1].get('n_trims', 0)} 次；調節後 20 日真的下跌的比例 {_p(th_, 0, False)}"
-                         "（多數時候還會再漲一段，真正的價值在少數大頭部）。</sub>\n")
-        rows = sw.get("left_by_gap") or []
-        if rows:
-            ys = sorted({int(k.split("_")[1][:-1]) for r in rows for k in r if k.startswith("cagr_")})
-            lo, hi = (ys[0], ys[-1]) if ys else (None, None)
-            L.append(f"**② 左側分批間距**（規則：{S.LEFT_SHORT.get(sw['left_rule'], sw['left_rule'])}"
-                     f"{'；VIX≥35 後回落15% 才買' if sw['left_rule'] == 'vix_fear' else ''}）\n")
-            L.append(f"| 間距 | 第一批門檻 | {hi}年年化 | {hi}年最大回撤 | {lo}年年化 | 左側買點20日勝率 | 左側買進次數 | 綜合分數 |")
-            L.append("|---:|---:|---:|---:|---:|---:|---:|---:|")
-            g0 = float(fin.get("left_gap") or 0)
-            for r in rows:
-                star = "🏆 " if abs(r["gap"] - g0) < 1e-9 and abs((r.get("first") or 0) - float(fin.get("left_first") or 0)) < 1e-9 else ""
-                L.append(f"| {star}{S.fmt_pct(r['gap'])} | {S.fmt_pct(r['first']) if r.get('first') else '—'} | {_p(r.get(f'cagr_{hi}y'))} | "
-                         f"{_p(r.get(f'mdd_{hi}y'), 0)} | {_p(r.get(f'cagr_{lo}y'))} | {_p(r.get('left_hit'), 0, False)} | "
-                         f"{r.get('n_left', 0)} | {r.get('smooth', r.get('score', 0)):.2f} |")
-            L.append("")
-        bpr = sw.get("left_best_per_rule") or []
-        if bpr:
-            L.append("<details><summary>各種左側規則的最佳參數比較</summary>\n")
-            L.append("| 左側規則 | 最佳第一批門檻 | 最佳間距 | 綜合分數 |")
-            L.append("|---|---:|---:|---:|")
-            for r in bpr:
-                L.append(f"| {S.LEFT_SHORT.get(r['rule'], r['rule'])} | {S.fmt_pct(r['first']) if r.get('first') else '—'} | "
-                         f"{S.fmt_pct(r['gap'])} | {r.get('score', 0):.2f} |")
-            L.append("\n</details>\n")
-        L.extend(_share_block(shr))
-        v = sw.get("validation") or {}
-        if v.get("in_sample"):
-            a, b = v["in_sample"], v["out_sample"]
-            pi, po = (cmp or {}).get("pref_in"), (cmp or {}).get("pref_out")
-            L.append(f"**④ 樣本內／樣本外驗證**（以 {v['split_date']} 切成前後兩段）\n")
-            L.append("| 區段 | 原設定 年化 | 最佳 年化 | 原設定 回撤 | 最佳 回撤 | 買進持有 年化 |")
-            L.append("|---|---:|---:|---:|---:|---:|")
-            if pi and po:
-                L.append(f"| 前半段 | {_p(pi['cagr'])} | **{_p(a['cagr'])}** | {_p(pi['mdd'], 0)} | **{_p(a['mdd'], 0)}** | {_p(a['bh_cagr'])} |")
-                L.append(f"| 後半段 | {_p(po['cagr'])} | **{_p(b['cagr'])}** | {_p(po['mdd'], 0)} | **{_p(b['mdd'], 0)}** | {_p(b['bh_cagr'])} |")
-            tc, lc = v.get("trim_is_oos_corr"), v.get("left_is_oos_corr")
-            L.append(f"\n<sub>調節參數的前後段排名相關 {tc:+.2f}（越接近 +1 越穩定）；左側參數 {lc:+.2f}"
-                     "（左側只在大跌時觸發、樣本少，排名較不穩定，結論信心較低）。</sub>\n")
-        if f"sweep_{mk}" in charts or (IMG_DIR / f"sweep_{mk}.png").exists():
-            L.append(f"![{mk} sweep](docs/img/sweep_{mk}.png)\n")
-    return L
 
 
 def _hedge_cell(hg: dict) -> str:
@@ -571,7 +425,7 @@ def _hedge_line(hg: dict) -> str:
     return f"🛡️ {hg['short_name']}避險：{hg['status']['emoji']} {hg['status']['title']}{tail}"
 
 
-def _hedge_section(settings: dict, snap: dict, summary: dict | None) -> list[str]:
+def _hedge_section(settings: dict, snap: dict) -> list[str]:
     hg = snap.get("hedge")
     if not hg:
         return []
@@ -584,8 +438,8 @@ def _hedge_section(settings: dict, snap: dict, summary: dict | None) -> list[str
     if hg.get("roll"):
         lines.append("🔁 " + hg["roll"]["text"])
     if hg["action"] == "SHORT":
-        lines.append(f"👉 收盤確認後，可在今天盤後（15:00 起）或明天日盤做空 {hg['near']['label']} {nm} {hg['delta']} 口，"
-                     f"成交後在 `data/transactions.yaml` 記一筆 SHORT。")
+        lines.append(f"👉 台股收盤確認後，在接下來的期貨交易時段（夜盤 15:00～隔天 05:00，或下一個交易日日盤 08:45～13:45）"
+                     f"做空 {hg['near']['label']} {nm} {hg['delta']} 口，成交後在 `data/transactions.yaml` 記一筆 SHORT。")
     elif hg["action"] == "COVER":
         lines.append(f"👉 回補 {nm} {-hg['delta']} 口，成交後在 `data/transactions.yaml` 記一筆 COVER。")
     L.append(_alert(hg["status"]["alert"], lines))
@@ -621,100 +475,16 @@ def _hedge_section(settings: dict, snap: dict, summary: dict | None) -> list[str
             L.append(f"| {r['name']}（{r['symbol']}） | {r['contracts']:,.0f} | {_n(r['avg_price'])} | {_n(r['mark'])} | "
                      f"{'🟢' if u >= 0 else '🔴'} NT$ {u:,.0f} | NT$ {r['realized']:,.0f} | {r['month'] or '—'} |")
         L.append("\n<sub>未實現損益以加權指數收盤估算；期貨實際價格有正／逆價差，請以期貨商帳戶為準。</sub>\n")
-    # 回測
-    sm = (summary or {}).get("markets", {}).get((settings.get("futures") or {}).get("market", "TW"), {})
-    hs = sm.get("hedge")
-    if hs and hs.get("windows"):
-        L.append(f"**📊 回測：{sm.get('combo', {}).get('left_share') and '左側 ' + S.fmt_pct(sm['combo']['left_share']) + '／右側 ' + S.fmt_pct(1 - sm['combo']['left_share']) or ''} 現貨策略 ＋ {nm}空單（{hs['rule_short']}）**\n")
-        L.append("| 期間 | 不避險 年化 | 含避險 年化 | 不避險 最大回撤 | 含避險 最大回撤 | 空單次數 | 空單勝率 |")
-        L.append("|---|---:|---:|---:|---:|---:|---:|")
-        for a, b in zip(sm.get("windows", []), hs["windows"]):
-            if not (a.get("available") and b.get("available")):
-                continue
-            better = "🟢 " if b["mdd"] > a["mdd"] + 0.005 else ""
-            L.append(f"| {a['years']} 年 | {_p(a['cagr'])} | **{_p(b['cagr'])}** | {_p(a['mdd'], 0)} | {better}**{_p(b['mdd'], 0)}** | "
-                     f"{b.get('h_n', 0)} | {_p(b.get('h_win'), 0, False) if b.get('h_n') else '—'} |")
-        st_ = hs.get("stats") or {}
-        if st_.get("n"):
-            L.append(f"\n<sub>全期共 {st_['n']} 次空單、勝率 {_p(st_['win_rate'], 0, False)}、平均每次 {_p(st_['avg_pnl'])}（占總資產）、"
-                     f"最好 {_p(st_['best'])}、最差 {_p(st_['worst'])}、平均持有 {st_['avg_days']:.0f} 個交易日；持有空單的時間占 {_p(hs['time_hedged'], 1, False)}。"
-                     "空單像保險：多數時候不用、勝率不高，但在 2000–01、2008 這種長空頭能大幅降低虧損。</sub>\n")
-        tl = [t for t in hs.get("trades", []) if t.get("pnl") is not None][-8:]
-        if tl:
-            L.append("<details><summary>最近幾次空單（回測）</summary>\n")
-            L.append("| 建立 | 回補 | 建立時指數 | 回補時指數 | 損益（占總資產） |")
-            L.append("|---|---|---:|---:|---:|")
-            for t in tl:
-                L.append(f"| {t['open']} | {t['close'] or '持有中'} | {_n(t['idx_open'])} | {_n(t['idx_close']) if t['idx_close'] else '—'} | "
-                         f"{'🟢' if t['pnl'] > 0 else '🔴'} {_p(t['pnl'])} |")
-            L.append("\n</details>\n")
-    rules = (sm.get("sweep") or {}).get("hedge_rules") or []
-    if rules:
-        L.append("<details><summary>為什麼不是「一跌破月線就放空」？（各種空單規則回測比較）</summary>\n")
-        L.append("| 空單規則 | 比例 | 30年年化 | 30年最大回撤 | 空單次數 | 勝率 | 被追繳 | 分段最大落差 |")
-        L.append("|---|---:|---:|---:|---:|---:|---:|---:|")
-        chosen = (hs or {}).get("rule"), (hs or {}).get("ratio")
-        for r in rules:
-            star = "🏆 " if (r["rule"], float(r["ratio"])) == (chosen[0], float(chosen[1] or 1)) else ""
-            L.append(f"| {star}{r['rule_short']} | {S.fmt_pct(r['ratio'])} | {_p(r.get('full_cagr'))} | {_p(r.get('full_mdd'), 0)} | "
-                     f"{r.get('h_n', 0)} | {_p(r.get('h_win'), 0, False) if r.get('h_n') else '—'} | {r.get('forced', 0)} | {r['regret'] * 100:.1f} 點 |")
-        L.append("\n<sub>台股空頭的反彈又急又猛：跌破均線就放空、站回就回補，常常空在低點、補在高點（勝率約三成，長期年化少 1～2%）。"
-                 "回測較好的是只在「空頭擴大」（出場後再跌 25～30%）時才用空單保護。被追繳＝回測中保證金不足、被迫回補的次數。</sub>\n")
-        L.append("</details>\n")
-    return L
-
-
-def _share_block(shr: dict) -> list[str]:
-    """③ 左右側比例：表格＋說明。"""
-    rows = (shr or {}).get("rows") or []
-    if not rows:
-        return []
-    L = []
-    ys = sorted({int(k.split("_")[1][:-1]) for r in rows for k, v in r.items() if k.startswith("cagr_") and v is not None})
-    if not ys:
-        return []
-    lo, hi = ys[0], ys[-1]
-    mid = 10 if 10 in ys else ys[len(ys) // 2]
-    pref = float(shr.get("pref", 0.6))
-    pick = shr.get("pick") if shr.get("applied") else None
-    f = S.fmt_pct
-    hedged = ""
-    if shr.get("hedged") and (shr.get("hedge_rule") or "none") != "none":
-        from . import hedge as H
-        hedged = f"；以下數字已含{H.SPECS.get(shr.get('instrument', 'TMF'), {}).get('short', '微台')}空單避險（{H.rule_short(shr['hedge_rule'])}）"
-    L.append(f"**③ 左右側比例**（空頭時資金分配：左側摸底 vs 右側確認{hedged}）\n")
-    if pick is not None:
-        same = abs(pick - pref) < 1e-9
-        L.append(f"> 🏆 **左側 {f(pick)}／右側 {f(1 - pick)}**"
-                 + ("（與原設定相同）" if same else f"（原設定 {f(pref)}／{f(1 - pref)}）") + "\n")
-    else:
-        L.append(f"> [!NOTE]\n> 資料只有 {shr.get('span_years')} 年（需 ≥ {shr.get('need_years')} 年），缺少 2000、2008 型長空頭樣本，"
-                 f"**維持原設定 左側 {f(pref)}／右側 {f(1 - pref)}**；以現有資料最佳是左側 {f(shr.get('best_on_data') or pref)}"
-                 "（只含 V 轉型空頭，偏樂觀）。GitHub Actions 取得完整歷史後會用同一規則自動重新判斷。\n")
-    L.append(f"| 左側／右側 | {lo}年年化 | {mid}年年化 | {hi}年年化 | {hi}年最大回撤 | 訊號勝率 | 資金加權勝率 | 分段最大落差 |")
-    L.append("|:---:|---:|---:|---:|---:|---:|---:|---:|")
-    for r in rows:
-        sh = float(r["share"])
-        is_pick = pick is not None and abs(sh - pick) < 1e-9
-        is_pref = abs(sh - pref) < 1e-9
-        if not (abs(sh * 10 - round(sh * 10)) < 1e-6 or is_pick or is_pref):
-            continue
-        tag = "🏆 " if is_pick else ("📌 " if is_pref else "")
-        L.append(f"| {tag}{f(sh)}／{f(1 - sh)} | {_p(r.get(f'cagr_{lo}y'))} | {_p(r.get(f'cagr_{mid}y'))} | "
-                 f"{_p(r.get(f'cagr_{hi}y'))} | {_p(r.get(f'mdd_{hi}y'), 0)} | {_p(r.get(f'win_{hi}y'), 0, False)} | "
-                 f"{_p(r.get('wwin'), 0, False)} | {r['regret'] * 100:.1f} 點 |")
-    ph, pt = (shr.get("periods") or {}).get("h") or [], (shr.get("periods") or {}).get("t") or []
-    seg = lambda ps: "／".join(f"{a[:4]}–{b[:4]}" for a, b in ps)  # noqa: E731
-    L.append(f"\n<sub>📌＝原設定。比例只改每批金額、不改進出場時點，所以訊號勝率幾乎相同；差別在報酬與回撤："
-             "V 轉型空頭左側多賺更多，長空頭（2000–01、2008）左側多跌更深。"
-             f"選法：歷史切成兩段（{seg(ph)}）與三段（{seg(pt)}），每段與「該段最佳比例」的年化差距取最大值＝分段最大落差，"
-             "選落差最小的比例（不押注下一次空頭是 V 轉還是長空；範圍 20%～80%，保留左右兩種買法）。</sub>\n")
     return L
 
 
 def _chip_span(sm: dict) -> str:
-    cy = float(sm.get("chip_years") or 0)
-    return f"{int(sm.get('chip_days', round(cy * 245)))} 個交易日" if cy < 0.5 else f"{cy:.1f} 年"
+    has_min = sm.get("chip_years_min") is not None
+    cy = float((sm.get("chip_years_min") if has_min else sm.get("chip_years")) or 0)
+    if cy >= 0.5:
+        return f"{cy:.1f} 年"
+    d = sm.get("chip_days_min") if has_min else sm.get("chip_days")
+    return f"{int(d if d is not None else round(cy * 245))} 個交易日"
 
 
 def _pending_note(mk: str, mm: dict, summary: dict) -> str:
@@ -730,7 +500,123 @@ def _pending_note(mk: str, mm: dict, summary: dict) -> str:
                      f"少於回測需要的 {sk['need_years']} 年，所以先略過。")
     else:
         lines.append("目前沒有足夠的指數日K可回測。")
-    lines.append(f"GitHub Actions 執行時會自動下載完整歷史（{src}），完成 3～30 年回測、組合最佳化與參數掃描，結果會出現在這裡。")
-    lines.append("想立即執行：GitHub → **Actions** → **🧪 Backtest（回測＋組合最佳化）** → **Run workflow**。")
+    lines.append(f"GitHub Actions 執行時會自動下載完整歷史（{src}），完成 3～30 年回測與組合最佳化，結果會出現在這裡。")
+    lines.append("想立即執行：GitHub → **Actions** → **📊 台股美股監測（自動更新 README）** → **Run workflow**（backtest 填 `force`）。")
     lines.append("也可以把自己下載的歷史日K CSV（例如 Investing.com）上傳到 `data/import/`，下次執行時自動併入。")
     return "> [!NOTE]\n> " + "<br>\n> ".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# 策略鎖定狀態＋回測摘要（收摺在 README 最下方）
+# ---------------------------------------------------------------------------
+def _lock_state(settings: dict, mk: str) -> dict:
+    """策略是否已鎖定（與回測的鎖定規則一致：台股另需三種籌碼都夠長）。"""
+    from . import backtest as B  # 延遲匯入：產生 README 時才需要
+
+    sel = load_selected().get(mk) or {}
+    return {"locked": B.is_locked(settings, mk, sel), "since": (sel.get("selected_at") or "")[:10]}
+
+
+def _lock_notes(settings: dict, summary: dict | None) -> list[str]:
+    """還沒鎖定的市場 → 注意事項提醒「之後可能再最佳化一次」；全部鎖定後就不再顯示。"""
+    if not settings["backtest"].get("auto_apply", True):
+        return []
+    need = min(settings["backtest"]["windows_years"])
+    out = []
+    for mk, mm in settings["markets"].items():
+        if _lock_state(settings, mk)["locked"]:
+            continue
+        sm = ((summary or {}).get("markets") or {}).get(mk) or {}
+        head = f"{mm['flag']} {mm['index_name']}策略尚未鎖定："
+        if not sm:
+            out.append(head + "回測還沒完成，暫用預設組合；GitHub Actions 跑完回測後會自動最佳化並鎖定。")
+        elif not sm.get("full_history"):
+            out.append(head + f"歷史資料只有 {sm.get('span_years')} 年（未滿 30 年），取得完整歷史後會自動再最佳化一次並鎖定，"
+                       "組合可能小幅調整。")
+        elif sm.get("chips_included") is False:
+            out.append(head + f"籌碼資料（外資買賣超／外資台指期／融資）最短只有 {_chip_span(sm)}（需 ≥ {need} 年），"
+                       "補齊後會自動再最佳化一次並鎖定，組合可能小幅調整（不用改程式）。")
+        else:
+            out.append(head + "下次回測會自動最佳化並鎖定。")
+    return out
+
+
+def _strategy_section(settings: dict, summary: dict | None) -> list[str]:
+    """使用中的策略規則＋回測摘要，整段收摺；參數掃描等完整數字留在 backtest_results/。"""
+    from . import hedge as H
+
+    sms = (summary or {}).get("markets") or {}
+    tags = []
+    for mk, mm in settings["markets"].items():
+        if _lock_state(settings, mk)["locked"]:
+            tags.append(f"{mm['flag']} 🔒 已鎖定")
+        else:
+            tags.append(f"{mm['flag']} " + ("🔄 未鎖定" if mk in sms else "⏳ 尚未回測"))
+    L = [f"<details><summary>🧭 使用中的策略與回測（{'｜'.join(tags)}）</summary>\n"]
+    if not sms:
+        L.append("> [!NOTE]\n> 回測尚未執行。GitHub Actions 第一次執行時會自動下載 30 年資料並完成回測與組合最佳化。\n")
+        L.append("</details>\n")
+        return L
+    act = S.ActionCfg.from_settings(settings)
+    steps = int(settings.get("action", {}).get("left_steps", 3))
+    for mk, mm in settings["markets"].items():
+        sm = sms.get(mk)
+        title = f"**{mm['flag']} {mm['index_name']} → {mm['proxy']['symbol']}（{mm['proxy']['leverage']} 倍）**"
+        if not sm:
+            L.append(title + "\n")
+            L.append(_pending_note(mk, mm, summary))
+            continue
+        ls = _lock_state(settings, mk)
+        lock = f"🔒 {ls['since']} 起鎖定" if ls["locked"] else "🔄 尚未鎖定"
+        L.append(f"{title}　資料 {sm['data_start']} ~ {sm['data_end']}（{sm['span_years']} 年）｜{lock}\n")
+        L.append("| 規則 | 設定 |")
+        L.append("|---|---|")
+        for k_, v_ in S.describe_combo(sm["combo"], mm["thresholds"], steps, act):
+            L.append(f"| {k_} | {v_} |")
+        L.append("")
+        hs = sm.get("hedge") or {}
+        hedged = bool(hs.get("windows")) and (hs.get("rule") or "none") != "none"
+        hw = {w["years"]: w for w in hs.get("windows", [])} if hedged else {}
+        tag = "（含避險）" if hedged else ""
+        L.append(f"| 期間 | 策略年化{tag} | 買進持有年化 | 策略最大回撤{tag} | 持有最大回撤 | 訊號勝率 |")
+        L.append("|---|---:|---:|---:|---:|---:|")
+        for w in sm["windows"]:
+            if not w.get("available"):
+                L.append(f"| {w['years']} 年 | ⏳ 資料不足 | | | | |")
+                continue
+            h = hw.get(w["years"]) or {}
+            cg = h["cagr"] if h.get("available") else w["cagr"]
+            dd = h["mdd"] if h.get("available") else w["mdd"]
+            L.append(f"| {w['years']} 年 | {'🟢' if cg > w['bh_cagr'] else '🔴'} **{_p(cg)}** | {_p(w['bh_cagr'])} | "
+                     f"{_p(dd, 0)} | {_p(w['bh_mdd'], 0)} | {_p(w['win_rate'], 0, False)} |")
+        notes = []
+        ok = [w for w in sm["windows"] if w.get("available")]
+        if hedged and ok:
+            w = ok[-1]
+            nm = H.SPECS.get(hs.get("instrument", "TMF"), {}).get("short", "微台")
+            notes.append(f"台股數字已含{nm}空單避險（{hs.get('rule_short', '')}）；不避險時 {w['years']} 年年化 {_p(w['cagr'])}、"
+                         f"最大回撤 {_p(w['mdd'], 0)}。")
+            st_ = hs.get("stats") or {}
+            if st_.get("n"):
+                notes.append(f"空單全期 {st_['n']} 次、勝率 {_p(st_['win_rate'], 0, False)}，"
+                             f"持有空單的時間約占 {_p(hs.get('time_hedged'), 1, False)}。")
+        muu = [w for w in sm.get("muu_windows") or [] if w.get("available")]
+        if muu:
+            w = muu[-1]
+            notes.append(f"MUU（美光 2 倍）用同一套費半訊號：{w['years']} 年年化 {_p(w['cagr'])}（持有 {_p(w['bh_cagr'])}）、"
+                         f"最大回撤 {_p(w['mdd'], 0)}（持有 {_p(w['bh_mdd'], 0)}）。")
+        if sm.get("manual"):
+            notes.append(f"{sm['manual'][0]} ~ {sm['manual'][1]} 使用 data/import 的自備 CSV。")
+        if sm.get("chips_from"):
+            notes.append(f"籌碼資料自 {sm['chips_from']} 起（更早期間籌碼濾網視為中性）。")
+        L.append(("\n<sub>" + "".join(notes) + "</sub>\n") if notes else "")
+        if sm.get("stale"):
+            err = (summary.get("errors") or {}).get(mk)
+            L.append("> [!WARNING]\n> 這次回測沒有完成" + (f"（{err}）" if err else "（資料暫時不足）")
+                     + "，以上沿用上一次的結果；下次排程會自動重跑（不影響每天的操作建議）。\n")
+    L.append(f"<sub>回測時間：{summary.get('generated_at', '—')}｜槓桿 ETF 以「指數日報酬 × 槓桿 − 費用 − 融資成本」模擬；"
+             "收盤確認訊號、下一個交易日收盤成交；訊號勝率＝買進後 20 日上漲／賣出後 20 日下跌的比例。"
+             "🔒 鎖定後每週重跑回測只更新數字、不會換策略。完整數字（各組合排名、調節比例／左側間距／左右側比例掃描、"
+             "空單規則比較）在 `backtest_results/` 資料夾。</sub>\n")
+    L.append("</details>\n")
+    return L

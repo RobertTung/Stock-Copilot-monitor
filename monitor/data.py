@@ -123,6 +123,17 @@ def _final_only(df: pd.DataFrame, market: str) -> pd.DataFrame:
     return df[df.index <= today]
 
 
+def split_partial(df: pd.DataFrame, market: str) -> tuple[pd.DataFrame, pd.DataFrame | None]:
+    """把「今天尚未收盤」的盤中K棒分出來 → (已收盤資料, 盤中K棒或 None)。
+    模型訊號只用已收盤的K棒（與回測一致）；盤中價只拿來顯示與預警。"""
+    if df is None or df.empty:
+        return df, None
+    fin = _final_only(df, market)
+    if len(fin) == len(df):
+        return df, None
+    return fin, df.iloc[len(fin):]
+
+
 def _merge(new: pd.DataFrame, old: pd.DataFrame) -> pd.DataFrame:
     if old is None or old.empty:
         return new.sort_index()
@@ -580,36 +591,68 @@ def fetch_tw_chips_day(day: date) -> dict:
     return out
 
 
+# 三種籌碼資料集：(名稱, 代表欄位, FinMind 資料起始日)
+CHIP_SETS = (
+    ("三大法人買賣超", "foreign_net", "2004-04-01"),
+    ("外資台指期未平倉", "fut_foreign_oi", "2018-06-05"),
+    ("融資餘額", "margin_bal", "2001-01-01"),
+)
+CHIP_MAX_GAP_DAYS = 20  # 春節連假最長約 12 天沒交易；超過 20 天沒資料＝中間漏抓一段
+
+
+def chip_history_gap(df: pd.DataFrame, col: str, lo) -> str | None:
+    """某個籌碼欄位的歷史是否完整：完整回傳 None，否則回傳原因（尚未下載／起點太晚／中間缺一段）。"""
+    lo = pd.Timestamp(lo)
+    if df is None or df.empty or col not in df.columns:
+        return "尚未下載"
+    s = df[col].dropna()
+    s = s[s.index >= lo]
+    if len(s) < 20:
+        return "尚未下載"
+    if s.index[0] > lo + pd.Timedelta(days=45):
+        return f"只有 {s.index[0].date()} 之後"
+    gaps = np.diff(s.index.values).astype("timedelta64[D]").astype(int)
+    if len(gaps) and gaps.max() > CHIP_MAX_GAP_DAYS:
+        k = int(gaps.argmax())
+        return f"{s.index[k].date()} ~ {s.index[k + 1].date()} 中間缺資料"
+    return None
+
+
 def get_tw_chips(mode: str = "full", start: str = "2004-01-01", index_dates: pd.DatetimeIndex | None = None) -> pd.DataFrame:
     cols = ["foreign_net", "trust_net", "dealer_net", "fut_foreign_oi", "margin_bal"]
     cached = read_cache("chips", "TW")
     if mode == "offline":
         return cached
-    fetch_from = start
-    full_done = _meta().get("full:chips_TW")
-    if not cached.empty and full_done:
-        fetch_from = (cached.index[-1] - timedelta(days=10)).strftime("%Y-%m-%d")
-    parts = []
-    inst = _fm_institutional(fetch_from)
-    if not inst.empty:
-        parts.append(inst)
-    fut = _fm_futures_oi(fetch_from)
-    if not fut.empty:
-        parts.append(fut)
-    mg = _fm_margin(fetch_from)
-    if not mg.empty:
-        parts.append(mg)
+    today = datetime.now(TZ_TW).strftime("%Y-%m-%d")
+    meta = _meta()
+    fetchers = {"foreign_net": _fm_institutional, "fut_foreign_oi": _fm_futures_oi, "margin_bal": _fm_margin}
+    parts, failed = [], []
+    for name, col, first in CHIP_SETS:
+        lo = max(pd.Timestamp(start), pd.Timestamp(first))
+        have = cached[col].dropna() if (not cached.empty and col in cached.columns) else pd.Series(dtype=float)
+        # 每種籌碼各自檢查：歷史不完整（第一次下載、或之前只抓到一部分）就從頭重抓，否則只補最近 10 天。
+        # 今天已經重抓過、資料仍有缺（可能是資料源本身的缺口）→ 今天先只補最近，明天再重抓一次。
+        full = have.empty or (chip_history_gap(cached, col, lo) is not None
+                              and meta.get(f"chips_full:{col}") != today)
+        frm = lo if full else max(lo, have.index[-1] - timedelta(days=10))
+        df = fetchers[col](frm.strftime("%Y-%m-%d"))
+        if df.empty:
+            failed.append(name)
+            continue
+        parts.append(df)
+        if full:
+            _meta_set(f"chips_full:{col}", today)
     new = pd.concat(parts, axis=1) if parts else pd.DataFrame(columns=cols)
-    if not full_done and len(parts) >= 2 and len(new) > 500:
-        _meta_set("full:chips_TW", datetime.now(TZ_TW).strftime("%Y-%m-%d"))
     merged = _merge(new, cached) if not new.empty else cached.copy()
-    if not parts:
-        _status("warn", "FinMind 籌碼資料抓取失敗，改用證交所／期交所當日資料")
+    if failed:
+        _status("warn", f"FinMind 籌碼（{'、'.join(failed)}）這次抓取失敗：最新幾天先用證交所／期交所資料，"
+                        "下次執行會自動重抓")
 
     # 用證交所 / 期交所補齊最近幾個交易日
     if index_dates is not None and len(index_dates):
         recent = [d for d in index_dates[-6:] if merged.empty or d not in merged.index
-                  or merged.loc[d, cols].isna().any()]
+                  or merged.loc[d, [c for c in cols if c in merged.columns]].isna().any()
+                  or any(c not in merged.columns for c in cols)]
         for d in recent[-4:]:
             vals = fetch_tw_chips_day(d.date())
             if vals:
@@ -621,6 +664,11 @@ def get_tw_chips(mode: str = "full", start: str = "2004-01-01", index_dates: pd.
     merged = merged[cols].sort_index()
     if not merged.empty:
         write_cache("chips", "TW", _final_only(merged, "TW"))
+    # 回報還沒補齊的籌碼歷史（三種都補齊前，台股策略不會鎖定）
+    gaps = [f"{name}（{why}）" for name, col, first in CHIP_SETS
+            if (why := chip_history_gap(merged, col, max(pd.Timestamp(start), pd.Timestamp(first))))]
+    if gaps:
+        _status("warn", "籌碼歷史尚未補齊：" + "；".join(gaps) + "。每次執行會自動補抓，補齊前台股策略先不鎖定")
     return merged
 
 
@@ -684,6 +732,8 @@ def load_all(settings: dict, mode: str = "full") -> dict:
 
     for mk, m in settings["markets"].items():
         idx = get_price(m["index"], mode, start)
+        # 盤中（台北 09:00 的台股、23:00／23:30 的美股）：今天的K棒還沒收盤 → 不進模型，只做盤中預警
+        idx, live_bar = split_partial(idx, market_of(m["index"]))
         chips = None
         if m.get("chips") and mk == "TW":
             try:
@@ -692,7 +742,7 @@ def load_all(settings: dict, mode: str = "full") -> dict:
                 _status("warn", f"台股籌碼資料失敗：{e}")
         man = _manual(m["index"])
         out["markets"][mk] = {
-            "index": idx, "chips": chips,
+            "index": idx, "chips": chips, "live": live_bar,
             # 使用者自備 CSV 涵蓋的範圍（README 註明資料來源用）
             "manual": None if man.empty else [man.index[0].strftime("%Y-%m-%d"),
                                               man.index[-1].strftime("%Y-%m-%d"), int(len(man))],
@@ -743,4 +793,3 @@ def latest_date_str(df: pd.DataFrame | pd.Series | None) -> str:
 def dump_status_json(path) -> None:
     with open(path, "w", encoding="utf-8") as f:
         json.dump(STATUS, f, ensure_ascii=False, indent=1)
-

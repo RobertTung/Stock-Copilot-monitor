@@ -203,9 +203,10 @@ def run_backtests(settings: dict, data: dict, optimize_markets: bool = True, pro
             full_history = span_years >= 0.9 * max(bt["windows_years"])
             chip_mk = uses_chips(settings, mk)
             cy = chip_years(f)
-            chips_ok = (not chip_mk) or cy >= min(bt["windows_years"])
+            cmin = chip_years_min(f)
+            chips_ok = (not chip_mk) or cmin >= min(bt["windows_years"])
             sel = selected.get(mk, {})
-            locked = bool(sel.get("locked")) and sel.get("combo")
+            locked = is_locked(settings, mk, sel)
             table = None
             sweep_summary = None
             if optimize_markets and not locked:
@@ -273,6 +274,7 @@ def run_backtests(settings: dict, data: dict, optimize_markets: bool = True, pro
                     "data_span": f"{f.index[0].date()} ~ {f.index[-1].date()}",
                     "full_history": bool(full_history),
                     "chips_included": bool(chips_ok) if chip_mk else None,
+                    "chip_years_min": cmin if chip_mk else None,
                     # 有完整 30 年資料（台股另需籌碼資料）時自動鎖定，之後每週回測只更新報表、不會頻繁切換策略
                     "locked": bool(full_history and chips_ok),
                 }
@@ -287,6 +289,8 @@ def run_backtests(settings: dict, data: dict, optimize_markets: bool = True, pro
                 "chips_from": _first_valid(f, CHIP_COLS) if cy > 0 else None,
                 "chip_years": cy,
                 "chip_days": chip_days(f),
+                "chip_years_min": cmin if chip_mk else None,
+                "chip_days_min": chip_days_min(f) if chip_mk else None,
                 "chips_included": bool(chips_ok) if chip_mk else None,
                 "manual": data["markets"][mk].get("manual"),
             }
@@ -350,10 +354,30 @@ def chip_years(f: pd.DataFrame) -> float:
     return round(chip_days(f) / 245.0, 2)
 
 
+def chip_days_min(f: pd.DataFrame) -> int:
+    """三種籌碼各自有值的交易日數取最小值（缺任何一種＝0）。"""
+    if f is None or getattr(f, "empty", True) or any(c not in f.columns for c in CHIP_COLS):
+        return 0
+    return int(min(int(f[c].notna().sum()) for c in CHIP_COLS))
+
+
+def chip_years_min(f: pd.DataFrame) -> float:
+    """三種籌碼（外資買賣超／外資台指期未平倉／融資）都夠長才算齊全：取三者中最短的年數。"""
+    return round(chip_days_min(f) / 245.0, 2)
+
+
 def uses_chips(settings: dict, mk: str) -> bool:
     """這個市場的最佳化是否應該包含籌碼濾網（台股＝是；美股沒有籌碼資料）。"""
     return bool(settings["markets"][mk].get("chips")) and any(
         x not in ("none", "vix") for x in S.FILTERS_BY_MARKET.get(mk, []))
+
+
+def is_locked(settings: dict, mk: str, sel: dict | None = None) -> bool:
+    """策略是否已鎖定。台股：三種籌碼都齊全時做的最佳化，鎖定才算數；舊版或籌碼不齊時鎖定的組合會重新最佳化一次。"""
+    sel = load_selected().get(mk, {}) if sel is None else sel
+    if not (sel.get("locked") and sel.get("combo")):
+        return False
+    return (not uses_chips(settings, mk)) or float(sel.get("chip_years_min") or 0) >= min(settings["backtest"]["windows_years"])
 
 
 def _first_valid(f: pd.DataFrame, cols: list[str]) -> str | None:
@@ -791,7 +815,7 @@ def param_sweep(settings: dict, mk: str, inp: dict, act: S.ActionCfg, base: dict
 
 
 def sweep_outputs(mk: str, sw: dict, settings: dict) -> dict:
-    """存 CSV、畫熱力圖，回傳給 summary.json 的精簡結果。"""
+    """存 CSV，回傳給 summary.json 的精簡結果。"""
     tdf, ldf = sw["trim"], sw["left"]
     drop = ["key", "combo"]
     tdf.drop(columns=drop).to_csv(RESULTS_DIR / f"{mk}_sweep_trim.csv", index=False)
@@ -799,7 +823,7 @@ def sweep_outputs(mk: str, sw: dict, settings: dict) -> dict:
     sw["joint"].to_csv(RESULTS_DIR / f"{mk}_sweep_joint.csv", index=False)
     fin = sw["final"]
     th = settings["markets"][mk]["thresholds"]
-    # 每種調節比例取最佳次數（給 README 的精簡表）
+    # 每種調節比例取最佳次數（精簡表，存在 summary.json）
     trule = fin["trim"]
     # 最佳＝不調節時，表格改列「次佳觸發條件」在各比例的結果（與不調節對照）
     shown = trule if trule != "none" else (tdf[tdf["rule"] != "none"].iloc[0]["rule"]
@@ -874,93 +898,4 @@ def sweep_outputs(mk: str, sw: dict, settings: dict) -> dict:
             d["rule_short"] = H.rule_short(d["rule"])
             recs.append({k: (None if isinstance(v, float) and np.isnan(v) else v) for k, v in d.items()})
         out["hedge_rules"] = recs
-    _sweep_chart(mk, tdf, ldf, fin, sdf, smeta)
     return out
-
-
-def _sweep_chart(mk: str, tdf: pd.DataFrame, ldf: pd.DataFrame, fin: dict,
-                 sdf: pd.DataFrame | None = None, smeta: dict | None = None) -> None:
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    from .config import IMG_DIR
-
-    has_share = sdf is not None and len(sdf) > 1
-    fig, axes = plt.subplots(1, 3 if has_share else 2, figsize=(17.5 if has_share else 12, 4.6), dpi=90)
-    trule = fin["trim"]
-    if trule == "none" and (tdf["rule"] != "none").any():  # 最佳＝不調節 → 畫次佳觸發條件做對照
-        rk = "smooth" if "smooth" in tdf.columns else "score"
-        trule = tdf[tdf["rule"] != "none"].sort_values(rk, ascending=False).iloc[0]["rule"]
-    sub = tdf[tdf["rule"] == trule]
-    if len(sub):
-        piv = sub.pivot_table(index="step", columns="count", values="score")
-        ax = axes[0]
-        im = ax.imshow(piv.to_numpy(), cmap="RdYlGn", aspect="auto", vmin=0, vmax=1)
-        ax.set_xticks(range(len(piv.columns)), [f"x{c}" for c in piv.columns])
-        ax.set_yticks(range(len(piv.index)), [f"{s * 100:g}%" for s in piv.index])
-        for i in range(piv.shape[0]):
-            for j in range(piv.shape[1]):
-                v = piv.to_numpy()[i, j]
-                star = "*" if (abs(piv.index[i] - S.trim_step_of(fin)) < 1e-9 and piv.columns[j] == S.trim_count_of(fin)) else ""
-                ax.text(j, i, f"{v:.2f}{star}", ha="center", va="center", fontsize=9)
-        ax.set_xlabel("max number of trims")
-        ax.set_ylabel("trim size per signal")
-        ax.set_title(f"Trim sweep ({trule}) - score (* = chosen)" if trule == fin["trim"]
-                     else f"Trim sweep ({trule}) - best is NO trim", fontsize=10)
-        fig.colorbar(im, ax=ax, fraction=0.046)
-    ax = axes[1]
-    lrule = fin["left"]
-    if lrule in S.STEP_LEFTS:
-        sub = ldf[ldf["rule"] == lrule]
-        piv = sub.pivot_table(index="first", columns="gap", values="score")
-        im = ax.imshow(piv.to_numpy(), cmap="RdYlGn", aspect="auto", vmin=0, vmax=1)
-        ax.set_xticks(range(len(piv.columns)), [f"{g * 100:g}%" for g in piv.columns])
-        ax.set_yticks(range(len(piv.index)), [f"{a * 100:g}%" for a in piv.index])
-        for i in range(piv.shape[0]):
-            for j in range(piv.shape[1]):
-                v = piv.to_numpy()[i, j]
-                star = "*" if (abs(piv.index[i] - float(fin.get("left_first") or 0)) < 1e-9
-                               and abs(piv.columns[j] - float(fin.get("left_gap") or 0)) < 1e-9) else ""
-                ax.text(j, i, f"{v:.2f}{star}", ha="center", va="center", fontsize=9)
-        ax.set_xlabel("gap between tranches")
-        ax.set_ylabel("1st tranche threshold")
-        fig.colorbar(im, ax=ax, fraction=0.046)
-    else:
-        for rule in EVENT_LEFTS:
-            sub = ldf[ldf["rule"] == rule].sort_values("gap")
-            ax.plot(sub["gap"] * 100, sub["score"], marker="o", lw=2 if rule == lrule else 1,
-                    label=rule + (" (chosen)" if rule == lrule else ""))
-        g = float(fin.get("left_gap") or 0)
-        ax.axvline(g * 100, color="k", ls="--", lw=0.8)
-        ax.set_xlabel("min. extra drop between tranches (%)")
-        ax.set_ylabel("score")
-        ax.legend(fontsize=8)
-        ax.grid(alpha=0.3)
-    ax.set_title(f"Left-side sweep ({lrule}) - score", fontsize=10)
-    if has_share:
-        ax = axes[2]
-        x = sdf["share"] * 100
-        for col, lab, st_ in (("h1_cagr", "1st half CAGR", "-"), ("h2_cagr", "2nd half CAGR", "-"),
-                              ("full_cagr", "full-period CAGR", "--")):
-            if col in sdf:
-                ax.plot(x, sdf[col] * 100, st_, marker="o", ms=3, label=lab)
-        ax.set_xlabel("left-side (bottom-fishing) share of bear-market capital (%)")
-        ax.set_ylabel("CAGR %")
-        ax2 = ax.twinx()
-        ax2.plot(x, sdf["full_mdd"] * 100, color="#c62828", lw=1, alpha=0.7, label="full-period max drawdown")
-        ax2.set_ylabel("max drawdown %", color="#c62828")
-        pick = (smeta or {}).get("pick") or (smeta or {}).get("best_on_data")
-        if pick is not None:
-            ax.axvline(float(pick) * 100, color="k", ls="--", lw=0.8)
-        h1, l1 = ax.get_legend_handles_labels()
-        h2, l2 = ax2.get_legend_handles_labels()
-        ax.legend(h1 + h2, l1 + l2, fontsize=7, loc="lower left")
-        ax.grid(alpha=0.3)
-        applied = (smeta or {}).get("applied")
-        ax.set_title("Left/right split - " + ("chosen (dashed)" if applied else "best on short data (not applied)"),
-                     fontsize=10)
-    fig.tight_layout()
-    fig.savefig(IMG_DIR / f"sweep_{mk}.png")
-    plt.close(fig)

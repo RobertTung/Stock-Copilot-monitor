@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from datetime import time as dtime
 
 import numpy as np
 import pandas as pd
@@ -12,7 +13,7 @@ from . import hedge as H
 from . import portfolio as P
 from . import strategy as S
 from .backtest import market_inputs
-from .config import TZ_TW
+from .config import TZ_NY, TZ_TW
 from .config import STATE_DIR, load_selected
 
 SIG_EMOJI = {"bull": "🟢", "bear": "🔴", "hot": "🟠", "cold": "🔵", "neutral": "⚪"}
@@ -256,7 +257,7 @@ def _us_risk_items(f: pd.DataFrame, extra: dict) -> list[dict]:
 
 
 def ma_turn_price(close: pd.Series, n: int, k: int) -> float:
-    """明天收盤至少要多少，均線 MA(n) 才會高於 k 天前（＝均線翻揚）。"""
+    """下次收盤至少要多少，均線 MA(n) 才會高於 k 天前（＝均線翻揚）。"""
     c = close.to_numpy(dtype=float)
     t = len(c) - 1
     if t + 2 - n - k < 0:
@@ -318,7 +319,7 @@ def key_levels(f: pd.DataFrame, combo: dict, st: dict, th: dict, act: S.ActionCf
         if cr in ("drop5d", "sigma_drop", "vix"):
             lv.append(float(f["close"].iloc[-5]) * (1 - th["drop5d"]))
         if lv:
-            add("crash", max(lv), "黑天鵝警戒：明日收盤跌破此價", "急跌出場（先保命，等底部確認）")
+            add("crash", max(lv), "黑天鵝警戒：下次收盤跌破此價", "急跌出場（先保命，等底部確認）")
         if cr == "vix":
             add("crash", None, f"VIX ≥ {th.get('vix_crash', 30)} 且較20日均暴增30%（目前 {_n(_g(r, 'vix'), 1)}）", "急跌出場")
         trim = combo["trim"]
@@ -386,7 +387,7 @@ def key_levels(f: pd.DataFrame, combo: dict, st: dict, th: dict, act: S.ActionCf
                 if Rr in ("ma20_macd", "granville1"):
                     need = max(ma20, turn20 if turn20 == turn20 else ma20)
                     conds = [f"{_ck(c > ma20)} 收盤站上月線 {_n(ma20)}",
-                             f"{_ck(_g(r, 'slope20') > 0)} 月線翻揚（明日收盤需 > {_n(turn20)}）"]
+                             f"{_ck(_g(r, 'slope20') > 0)} 月線翻揚（下次收盤需 > {_n(turn20)}）"]
                     if Rr == "ma20_macd":
                         conds.append(f"{_ck(osc > 0)} MACD 柱翻正（目前 {_n(osc, 1)}）")
                     p_, lab = need, "右側第1批（V轉）：" + "、".join(conds)
@@ -433,7 +434,7 @@ def warnings_for(mk: str, f: pd.DataFrame, levels: list[dict], m: dict, extra: d
         if lv["price"] and lv["kind"] in ("exit", "crash", "lstop") and lv["dist"] is not None and -0.025 < lv["dist"] < 0:
             w.append({"level": "CAUTION", "text": f"距離「{lv['label']}」僅 {lv['dist']:+.1%}（{lv['price']:,.0f}），隨時可能觸發出場。"})
         if lv["price"] and lv["kind"] in ("right", "bull") and lv["dist"] is not None and lv["dist"] <= 0:
-            w.append({"level": "IMPORTANT", "text": f"「{lv['label'].split('：')[0]}」價格條件已達成：明日收盤若維持在 {lv['price']:,.0f} 之上且其餘條件成立，就會觸發 → {lv['action']}。"})
+            w.append({"level": "IMPORTANT", "text": f"「{lv['label'].split('：')[0]}」價格條件已達成：下次收盤若維持在 {lv['price']:,.0f} 之上且其餘條件成立，就會觸發 → {lv['action']}。"})
         elif lv["price"] and lv["kind"] in ("left", "right", "bull", "trim") and lv["dist"] is not None and abs(lv["dist"]) < 0.02:
             w.append({"level": "NOTE", "text": f"接近「{lv['label'].split('：')[0]}」（{lv['price']:,.0f}，{lv['dist']:+.1%}），請留意收盤是否確認。"})
     vix = _g(r, "vix")
@@ -462,6 +463,78 @@ def warnings_for(mk: str, f: pd.DataFrame, levels: list[dict], m: dict, extra: d
     return w
 
 
+WEEKDAY = "一二三四五六日"
+SESSION = {"TW": (TZ_TW, dtime(9, 0), dtime(13, 30)), "US": (TZ_NY, dtime(9, 30), dtime(16, 0))}
+
+
+def next_session(mk: str, last, now: datetime | None = None) -> dict:
+    """收盤訊號日 last 之後的「下一個交易時段」＝操作日（只跳過週末；已經過去的休市日會自動順延）。"""
+    tz, t0, t1 = SESSION.get(mk, SESSION["TW"])
+    now = now or datetime.now(TZ_TW)
+    d = pd.Timestamp(last).date()
+    for _ in range(10):
+        d += timedelta(days=1)
+        while d.weekday() >= 5:
+            d += timedelta(days=1)
+        start = datetime.combine(d, t0, tzinfo=tz)
+        end = datetime.combine(d, t1, tzinfo=tz)
+        if now <= end:  # 還沒收盤（盤前或盤中）→ 就是這個時段
+            break
+        if (now - end).days > 10:  # 資料太舊（不是休市），不要一路往後推
+            break
+    state = "open" if start <= now <= end else ("upcoming" if now < start else "past")
+    wd = WEEKDAY[d.weekday()]
+    if mk == "US":
+        s_tw, e_tw = start.astimezone(TZ_TW), end.astimezone(TZ_TW)
+        text = f"台北 {s_tw:%m/%d}（{WEEKDAY[s_tw.weekday()]}）{s_tw:%H:%M}～隔天 {e_tw:%H:%M} 美股盤中"
+        short = f"{d:%m/%d}（美東週{wd}）"
+    else:
+        text = f"{d:%m/%d}（{wd}）台股日盤 09:00～13:30"
+        short = f"{d:%m/%d}（{wd}）"
+    return {"date": d.isoformat(), "short": short, "text": text, "state": state}
+
+
+def live_preview(settings: dict, mk: str, data: dict, combo: dict, th: dict, act: S.ActionCfg,
+                 f_conf: pd.DataFrame) -> dict | None:
+    """盤中預警：把今天尚未收盤的K棒暫時當成收盤，看看「如果現在就收盤」會不會觸發新訊號（不改變今天的建議）。"""
+    lb = data["markets"][mk].get("live")
+    if lb is None or getattr(lb, "empty", True) or f_conf is None or f_conf.empty:
+        return None
+    px = pd.concat([data["markets"][mk]["index"], lb])
+    px = px[~px.index.duplicated(keep="last")].sort_index()
+    d2 = dict(data)
+    d2["markets"] = dict(data["markets"])
+    d2["markets"][mk] = dict(data["markets"][mk], index=px)
+    f2 = market_inputs(settings, mk, d2)["f"]
+    if len(f2) <= len(f_conf):
+        return None
+    st2 = S.run_strategy(f2, combo, th, act)
+    n2 = len(f2)
+    price, prev = float(f2["close"].iloc[-1]), float(f_conf["close"].iloc[-1])
+    if price != price:
+        return None
+    evs = [e for e in st2["events"] if e["i"] == n2 - 1]
+    return {"date": f2.index[-1].strftime("%Y-%m-%d"), "price": price,
+            "chg_pct": (price / prev - 1) if prev else float("nan"),
+            "time": datetime.now(TZ_TW).strftime("%m/%d %H:%M"),
+            "events": [{"kind": e["kind"], "label": e["label"], "before": e["before"], "after": e["after"]} for e in evs],
+            "target": float(st2["target"][-1])}
+
+
+def _live_warnings(m: dict, live: dict | None) -> list[dict]:
+    if not live or not live["events"]:
+        return []
+    head = f"盤中（台北 {live['time']} 擷取）{m['index_name']} {live['price']:,.0f}（{live['chg_pct']:+.2%}）"
+    out = []
+    for e in live["events"]:
+        if e["kind"] in ("crash_exit", "bear_exit"):
+            out.append({"level": "CAUTION", "text": f"{head} 已達「{e['label']}」條件：若收盤確認，下一個交易日出場；"
+                                                    "依「黑天鵝盡早出場」的原則，也可以在收盤前先減碼。"})
+        else:
+            out.append({"level": "IMPORTANT", "text": f"{head} 已達「{e['label']}」條件：要等收盤確認才算數，確認後下一個交易日操作。"})
+    return out
+
+
 def analyze_market(settings: dict, mk: str, data: dict, selected: dict, act: S.ActionCfg) -> dict:
     m = settings["markets"][mk]
     inp = market_inputs(settings, mk, data)
@@ -473,9 +546,17 @@ def analyze_market(settings: dict, mk: str, data: dict, selected: dict, act: S.A
     mode, target = int(st["mode"][-1]), float(st["target"][-1])
     ln, rn, tr = int(st["left_n"][-1]), int(st["right_n"][-1]), float(st["trimmed"][-1])
     today = [e for e in st["events"] if e["i"] == n - 1]
+    nxt = next_session(mk, f.index[-1])
     for e in st["events"]:
-        e["date"] = f.index[e["i"]].strftime("%Y-%m-%d")
+        e["date"] = f.index[e["i"]].strftime("%Y-%m-%d")  # 訊號日：收盤確認訊號的那一天
+        # 操作日：下一個交易日（回測以這天收盤價成交）；最新訊號的操作日還沒到 → None
+        e["exec_date"] = f.index[e["i"] + 1].strftime("%Y-%m-%d") if e["i"] + 1 < n else None
         e["index_close"] = float(f["close"].iloc[e["i"]])
+    try:
+        live = live_preview(settings, mk, data, combo, inp["th"], act, f)
+    except Exception as ex:  # noqa: BLE001 — 盤中預警失敗不影響收盤訊號
+        live = None
+        print(f"⚠️ {mk} 盤中預警計算失敗：{ex}")
     g = data["extra"].get("^GSPC")
     extra = {"vix3m": data.get("vix3m"), "hy": data.get("hy"),
              "spx": g["Close"] if isinstance(g, pd.DataFrame) and not g.empty else None,
@@ -504,7 +585,8 @@ def analyze_market(settings: dict, mk: str, data: dict, selected: dict, act: S.A
         "last_defense_event": {k: v for k, v in last_def.items() if k != "i"} if last_def else None,
         "last_bull_event": {k: v for k, v in last_bull.items() if k != "i"} if last_bull else None,
         "levels": levels, "checklist": checklist, "bull_count": nb, "bear_count": ns,
-        "granville": granville_status(f), "warnings": warnings_for(mk, f, levels, m, extra),
+        "granville": granville_status(f), "warnings": _live_warnings(m, live) + warnings_for(mk, f, levels, m, extra),
+        "next_session": nxt, "live": live,
         "proxy": m["proxy"]["symbol"],
         "_f": f, "_state": st,
     }

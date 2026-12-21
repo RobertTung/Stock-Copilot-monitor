@@ -54,6 +54,9 @@ def _need_backtest(settings: dict, data: dict, summary: dict) -> bool:
         # 上次最佳化時沒有籌碼資料、現在有了 → 再最佳化一次（把籌碼濾網納入比較）
         if sm.get("chips_included") is False and _chip_years_now(data, mk) >= min(settings["backtest"]["windows_years"]):
             return True
+        # 舊版結果沒有記錄「三種籌碼是否都齊全」→ 重新確認一次
+        if sm.get("chips_included") and sm.get("chip_years_min") is None:
+            return True
     return False
 
 
@@ -61,20 +64,17 @@ def _chip_years_now(data: dict, mk: str) -> float:
     ch = data["markets"][mk].get("chips")
     if ch is None or getattr(ch, "empty", True):
         return 0.0
-    cols = [c for c in B.CHIP_COLS if c in ch.columns]
-    return float(ch[cols].notna().any(axis=1).sum()) / 245.0 if cols else 0.0
+    return B.chip_years_min(ch)  # 三種籌碼都要夠長（與鎖定條件一致）
 
 
 def cmd_update(args) -> int:
     settings = load_settings()
     data = D.load_all(settings, mode=args.mode)
     summary = B.load_summary()
-    ran_bt = False
     if args.backtest == "force" or (args.backtest == "auto" and _need_backtest(settings, data, summary)):
         print("▶ 執行回測與組合最佳化…", flush=True)
         try:
             summary = B.run_backtests(settings, data, optimize_markets=True)
-            ran_bt = True
         except Exception as e:  # noqa: BLE001 — 回測出錯也要繼續更新每日監測看板
             import traceback
             traceback.print_exc()
@@ -82,19 +82,21 @@ def cmd_update(args) -> int:
             data.setdefault("status", []).append(("warn", f"回測失敗，沿用上一次結果：{e}"))
     snap = E.analyze(settings, data)
     E.save_snapshot(snap)
-    existing = {p.stem.replace("chart_", "").replace("backtest_", "bt_"): p for p in IMG_DIR.glob("*.png")}
+    # 回測圖、參數掃描圖已不放 README → 刪掉舊圖檔（workflow 的 git add docs/img 會一併記錄刪除）
+    for old in [*IMG_DIR.glob("backtest_*.png"), *IMG_DIR.glob("sweep_*.png")]:
+        old.unlink(missing_ok=True)
+    existing = {p.stem.replace("chart_", ""): p for p in IMG_DIR.glob("chart_*.png")}
     if args.charts == "always":
-        mk_draw, bt_draw = set(snap["markets"]), True
+        mk_draw = set(snap["markets"])
     elif args.charts == "auto":
-        # 各市場收盤後才重畫走勢圖（例如台北 09:00 畫美股、23:00 畫台股）；回測圖只在本次有回測或缺圖時重畫
+        # 各市場收盤後才重畫走勢圖（例如台北 09:00 畫美股、23:00 畫台股），盤中只更新文字
         open_now = _open_markets()
         mk_draw = {mk for mk in snap["markets"] if mk not in open_now or mk not in existing}
-        bt_draw = ran_bt or any(f"bt_{mk}" not in existing for mk in (summary or {}).get("markets", {}))
     else:
-        mk_draw, bt_draw = set(), False
+        mk_draw = set()
     charts = dict(existing)
-    if mk_draw or bt_draw:
-        charts.update(R.make_charts(snap, summary, markets=mk_draw, backtest=bt_draw))
+    if mk_draw:
+        charts.update(R.make_charts(snap, markets=mk_draw))
     R.write_readme(R.build_readme(settings, snap, summary, charts))
     D.dump_status_json(STATE_DIR / "data_status.json")
     for mk, m in snap["markets"].items():
@@ -153,7 +155,7 @@ def main(argv=None) -> int:
     u.add_argument("--mode", default="full", choices=["full", "recent", "offline"])
     u.add_argument("--backtest", default="auto", choices=["auto", "force", "skip"])
     u.add_argument("--charts", default="always", choices=["always", "auto", "never"],
-                   help="auto＝該市場盤中不重畫走勢圖、回測圖只在有回測時重畫")
+                   help="auto＝該市場盤中不重畫走勢圖")
     u.set_defaults(func=cmd_update)
     b = sub.add_parser("backtest")
     b.add_argument("--mode", default="full", choices=["full", "recent", "offline"])

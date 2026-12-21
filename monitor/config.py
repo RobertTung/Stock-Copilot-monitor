@@ -51,4 +51,3 @@ def now_tw() -> datetime:
 def env(name: str, default: str | None = None) -> str | None:
     v = os.environ.get(name)
     return v if v not in (None, "") else default
-
