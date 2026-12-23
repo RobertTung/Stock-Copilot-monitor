@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from datetime import datetime
 from urllib.parse import quote
 
@@ -14,7 +15,7 @@ ALERT_ORDER = {"CAUTION": 0, "WARNING": 1, "IMPORTANT": 2, "NOTE": 3, "TIP": 4}
 COLOR_HEX = {"green": "2E7D32", "yellow": "F9A825", "orange": "EF6C00", "red": "C62828", "blue": "1565C0"}
 SIG = {"bull": "🟢", "bear": "🔴", "hot": "🟠", "cold": "🔵", "neutral": "⚪"}
 KIND_ICON = {"exit": "🟥", "crash": "🚨", "trim": "🟧", "rebuy": "🟩", "left": "🟦", "right": "🟩", "bull": "✅",
-             "lstop": "⛔"}
+             "lstop": "⛔", "rstop": "⛔"}
 
 
 def _n(x, nd=0):
@@ -95,7 +96,7 @@ def make_charts(snap: dict, markets: set | None = None) -> dict:
             if lv["price"]:
                 ax.axhline(lv["price"], color={"exit": "#C62828", "crash": "#B71C1C", "trim": "#EF6C00", "rebuy": "#2E7D32",
                                                "left": "#1565C0", "right": "#2E7D32", "bull": "#1B5E20",
-                                               "lstop": "#4E342E"}[lv["kind"]],
+                                               "lstop": "#4E342E", "rstop": "#6D4C41"}.get(lv["kind"], "#757575"),
                            ls="--", lw=0.8, alpha=0.7)
         ax.set_title(f"{names.get(mk, mk)}  {m['date']}  close {m['close']:,.0f}  ({m['chg_pct']:+.2%})   "
                      f"red zone = defensive mode", fontsize=11)
@@ -118,15 +119,58 @@ def make_charts(snap: dict, markets: set | None = None) -> dict:
 # ---------------------------------------------------------------------------
 def _action_cell(s: dict, settings: dict) -> str:
     h = settings["holdings"][s["code"]]
-    if s["action"] == "SELL":
+    note = s.get("note")
+    if s["action"] in ("SELL", "BUY"):
         amt = _money(s["amount"], s["currency"])
-        return f"🔻 **賣出 {s['qty_text']}**（約 {amt}）"
-    if s["action"] == "BUY":
-        amt = _money(s["amount"], s["currency"])
-        return f"🔺 **買進 {s['qty_text']}**（約 {amt}）"
+        verb = ("🔻 **可賣出 " if h.get("sell_only") else "🔻 **賣出 ") if s["action"] == "SELL" else "🔺 **買進 "
+        return f"{verb}{s['qty_text']}**（約 {amt}）" + (f"<br><sub>{note}</sub>" if note else "")
+    if note:
+        return f"⏸️ {note}"
     if h.get("sell_only"):
         return "⏸️ 續抱（只賣不買）"
     return "⏸️ 續抱／不動作"
+
+
+def _step_trade_txt(lv: dict) -> str:
+    """下一步：這個價位觸發後，依你目前持股要買／賣的張數或股數（portfolio.step_trades 算好的）。"""
+    t = lv.get("trade")
+    if not t:
+        return ""
+    items = t.get("items") or []
+    if items:
+        sells = [x for x in items if x["action"] == "SELL"]
+        xs = sells or items
+        if sells:
+            verb = "全部賣出" if lv["kind"] in ("exit", "crash") and all(x["all"] for x in sells) else "賣出"
+        else:
+            verb = "買進"
+        body = "、".join(f"{x['code']} {x['qty_text']}" for x in xs)
+        curs = {x["currency"] for x in xs}
+        amt = sum(x["amount"] for x in xs if x["amount"] == x["amount"])
+        extra = [f"約 {_money(amt, curs.pop())}"] if len(curs) == 1 and amt > 0 else []
+        if not sells and t.get("scale", 1.0) < 0.999:
+            extra.append("現金用完")
+        return f"👉 **{verb} {body}**" + (f"（{'，'.join(extra)}）" if extra else "")
+    a, x, why = t.get("after"), t.get("actual"), t.get("why")
+    if why == "full":
+        return "👉 不用買（已滿倉）"
+    if why == "above":
+        return f"👉 不用買（目標升至 {a:.0%}，你屆時約 {x:.0%}）"
+    if why == "nocash":
+        return f"👉 現金不足，買不到（目標升至 {a:.0%}，你屆時約 {x:.0%}）"
+    if why == "below":
+        return f"👉 不用賣（目標降至 {a:.0%}，你屆時約 {x:.0%}）"
+    if why == "small":
+        return f"👉 不用賣（幅度小於 {t.get('min_reb', 0.04):.0%}）"
+    if why == "align_small":
+        return "👉 不用動作"
+    return ""
+
+
+def _lv_action(lv: dict) -> str:
+    """關鍵價位表的動作欄：模型動作＋（換行）依你目前持股估算的張數／股數。"""
+    tt = _step_trade_txt(lv)
+    return lv["action"] + (f"<br>{tt}" if tt else "")
 
 
 def _live_tag(m: dict) -> str:
@@ -134,7 +178,7 @@ def _live_tag(m: dict) -> str:
     return f"（⏳盤中 {_n(lv['price'])}，{_p(lv['chg_pct'], 2)}）" if lv else ""
 
 
-def _timing_block(mks: dict) -> list[str]:
+def _timing_block(mks: dict, hold: bool = False, days: int = 3) -> list[str]:
     """訊號日 → 操作日：每個市場「依哪一天收盤的訊號、在哪個時段操作」。"""
     rows = []
     for mk, m in mks.items():
@@ -149,7 +193,9 @@ def _timing_block(mks: dict) -> list[str]:
     return ["**⏰ 什麼時候操作？**（訊號用收盤價確認 → 下一個交易時段才下單）\n",
             "| 市場 | 依據（訊號日） | 👉 操作時段（操作日） |", "|---|---|---|", *rows,
             "\n<sub>回測也假設「訊號日的下一個交易日收盤成交」，所以回測數字已包含這一天的落差；當天任何時間下單都可以。"
-            "錯過那一天也不會漏：上表會一直比對模型目標和你的實際持股，直到你在 transactions.yaml 記錄成交。"
+            + (f"錯過那一天也不會漏：賣出訊號會在上表保留 {days} 個交易日（在 transactions.yaml 記錄賣出後就消失），"
+               "需要買進的提示會一直保留到你補足。" if hold else
+               "錯過那一天也不會漏：上表會一直比對模型目標和你的實際持股，直到你在 transactions.yaml 記錄成交。") +
             "台北 09:00 更新時台股可能剛開盤、23:00／23:30 更新時美股在盤中：盤中價格只拿來估算張數和預警，不改變訊號。</sub>\n"]
 
 
@@ -184,7 +230,7 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
             act_txt = f"{SIG['bear'] if s['defensive'] else SIG['bull']} {'費半空頭防守' if s['defensive'] else '費半多頭'}"
             pos = snap["book"].positions.get(s["code"])
             L.append(f"| {m['flag'] if m else ''} **{s['code']}** {h['name']} | {act_txt} | {tgt} | {pos.shares:,.0f} 股 | "
-                     f"{'🔻 **可賣出 ' + s['qty_text'] + '**（約 ' + _money(s['amount'], s['currency']) + '）' if s['action'] == 'SELL' else '⏸️ 續抱（只賣不買）'} |")
+                     f"{_action_cell(s, settings)} |")
             continue
         L.append(f"| {m['flag'] if m else ''} **{s['code']}** {h['name']}（看{basis}） | {stt} | **{s['target_pct']:.0%}** "
                  f"| {s['actual_pct']:.0%} | {_action_cell(s, settings)} |")
@@ -194,9 +240,14 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
         L.append(f"| {m['flag'] if m else ''} **{hg['short_name']}空單（{hg['instrument']}）** 避險 00685L（看{m['index_name'] if m else '加權指數'}） "
                  f"| {hg['status']['emoji']} {hg['status']['title']} | 空單 **{hg['target']} 口** | {hg['current']} 口 | {_hedge_cell(hg)} |")
     L.append("")
+    hold = any(s.get("mode") == "hold" for s in snap["suggestions"])
+    days = int((settings.get("action") or {}).get("sell_alert_days", 3))
     L.append("<sub>部位% = 資金池（持股市值＋該池現金）已投入的比例。台股池 = 00685L＋台股現金；美股池 = SOXL＋MUU＋美股現金"
-             "（兩檔依 settings.yaml 的 sleeve_weight 分配）。差距小於 4% 不建議交易。</sub>\n")
-    L.extend(_timing_block(mks))
+             "（兩檔依 settings.yaml 的 sleeve_weight 分配）。差距小於 4% 不建議交易。"
+             + (f"持股高於模型目標時顯示「續抱」，不催你減碼；只有出現賣出訊號（訊號後 {days} 個交易日內，記錄賣出後就消失，"
+                "賣出幅度＝訊號讓模型目標下降的比例）或低於目標需要買進時才提示。想改回每天對齊模型：settings.yaml 的 action 加一行 "
+                "`above_target: align`。" if hold else "") + "</sub>\n")
+    L.extend(_timing_block(mks, hold, days))
 
     for mk, m in mks.items():
         lines = [f"**{m['flag']} {m['name']}｜{m['index_name']} {_n(m['close'])}（{_p(m['chg_pct'], 2)}）→ "
@@ -225,11 +276,18 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
         hg = snap.get("hedge")
         if hg and not hg.get("error") and mk == (settings.get("futures") or {}).get("market", "TW"):
             lines.append(_hedge_line(hg))
-        nxt = [lv for lv in m["levels"] if lv["kind"] in ("left", "right", "bull", "exit", "crash", "trim", "lstop")]
+        nxt = [lv for lv in m["levels"] if lv["kind"] in ("left", "right", "bull", "exit", "crash", "trim", "lstop", "rstop")]
         if nxt:
-            lines.append("下一步：" + "；".join(
-                f"{KIND_ICON.get(lv['kind'], '•')} {lv['label'].split('：')[0]} → {lv['action']}"
-                + (f"（{_n(lv['price'])}，{_p(lv['dist'])}）" if lv["price"] else "") for lv in nxt[:3]))
+            qmode = next((lv["trade"].get("mode") for lv in nxt if lv.get("trade")), None)
+            lines.append("**下一步**（收盤觸發 → 下一個交易日操作"
+                         + {"hold": "；👉 張數／股數依你目前持股、按觸發價估算，當天以上表建議動作為準",
+                            "align": "；👉 張數／股數＝這一步的模型加減碼量（假設已照上表對齊模型），按觸發價估算"}.get(qmode, "")
+                         + "）：")
+            for lv in nxt[:5]:
+                tt = _step_trade_txt(lv)
+                lines.append(f"　{KIND_ICON.get(lv['kind'], '•')} {lv['label'].split('：')[0]}"
+                             + (f" {_n(lv['price'])}（{_p(lv['dist'])}）" if lv["price"] else "")
+                             + f" → {lv['action']}" + (f" ➜ {tt}" if tt else ""))
         L.append(_alert(m["status"]["alert"], lines))
     # 警示
     warns = []
@@ -260,7 +318,7 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
     for mk, m in mks.items():
         L.append(f"### {m['flag']} {m['index_name']}　{_n(m['close'])}　{_p(m['chg_pct'], 2)}　"
                  f"（5日 {_p(m['ret5'])}｜20日 {_p(m['ret20'])}）\n")
-        L.append("| | 價位 | 距現價 | 觸發條件 | 動作 |")
+        L.append("| | 價位 | 距現價 | 觸發條件 | 動作" + ("（👉 依你目前持股估算）" if any(lv.get("trade") for lv in m["levels"]) else "") + " |")
         L.append("|:---:|---:|---:|---|---|")
         rows = [lv for lv in m["levels"] if lv["price"]]
         placed = False
@@ -268,12 +326,12 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
             if not placed and lv["price"] < m["close"]:
                 L.append(f"| ➡️ | **{_n(m['close'])}** | 現價 | — | — |")
                 placed = True
-            L.append(f"| {KIND_ICON.get(lv['kind'], '•')} | {_n(lv['price'])} | {_p(lv['dist'])} | {lv['label']} | {lv['action']} |")
+            L.append(f"| {KIND_ICON.get(lv['kind'], '•')} | {_n(lv['price'])} | {_p(lv['dist'])} | {lv['label']} | {_lv_action(lv)} |")
         if not placed:
             L.append(f"| ➡️ | **{_n(m['close'])}** | 現價 | — | — |")
         for lv in m["levels"]:
             if not lv["price"]:
-                L.append(f"| {KIND_ICON.get(lv['kind'], '•')} | — | — | {lv['label']} | {lv['action']} |")
+                L.append(f"| {KIND_ICON.get(lv['kind'], '•')} | — | — | {lv['label']} | {_lv_action(lv)} |")
         L.append("")
 
     # ---------------- 指標燈號 ----------------
@@ -397,7 +455,97 @@ def build_readme(settings: dict, snap: dict, summary: dict | None, charts: dict)
 
 
 def write_readme(text: str) -> None:
-    (ROOT / "README.md").write_text(text, encoding="utf-8")
+    (ROOT / "README.md").write_text(flag_images(text), encoding="utf-8")
+
+
+# ----------------------------------------------------------------------------
+# 國旗小圖：Windows 的表情符號字型沒有國旗（🇹🇼 會顯示成「TW」兩個字母），
+# README 裡的國旗改用 docs/img/flag_XX.png 小圖，電腦、手機都看得到。
+# ----------------------------------------------------------------------------
+_FLAG_RE = re.compile("[\U0001F1E6-\U0001F1FF]{2}")
+FLAG_HEIGHT = 16  # README 顯示高度（約一個字高）
+
+
+def _flag_code(flag: str) -> str:
+    return "".join(chr(ord(c) - 0x1F1E6 + ord("A")) for c in flag)
+
+
+def _draw_flag(code: str, h: int = 48):
+    """畫國旗（3:2，先放大 4 倍畫再縮小，邊緣平滑）。只支援 TW、US，其他回傳 None。"""
+    from PIL import Image, ImageDraw
+
+    s = 4
+    W, H = int(h * 1.5) * s, h * s
+    if code == "TW":
+        blue = (0, 0, 149)
+        im = Image.new("RGB", (W, H), (254, 0, 0))
+        d = ImageDraw.Draw(im)
+        cw, ch = W / 2, H / 2
+        d.rectangle([0, 0, cw, ch], fill=blue)
+        cx, cy, R = cw / 2, ch / 2, cw / 4          # 白日：12 道光芒＋藍色光環＋白色圓心
+        pts = []
+        for k in range(24):
+            a = math.pi / 2 + k * math.pi / 12
+            r = R if k % 2 == 0 else R * 0.53
+            pts.append((cx + r * math.cos(a), cy - r * math.sin(a)))
+        d.polygon(pts, fill="white")
+        for r, col in ((R * 34 / 60, blue), (R * 30 / 60, "white")):
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
+    elif code == "US":
+        im = Image.new("RGB", (W, H), "white")
+        d = ImageDraw.Draw(im)
+        sh = H / 13
+        for i in range(0, 13, 2):                    # 13 道紅白條紋
+            d.rectangle([0, i * sh, W, (i + 1) * sh], fill=(178, 34, 52))
+        cw, ch = W * 0.4, sh * 7
+        d.rectangle([0, 0, cw, ch], fill=(60, 59, 110))
+        for row in range(9):                         # 50 顆星（6、5 交錯共 9 排）
+            for col in range(6 if row % 2 == 0 else 5):
+                x = cw * (2 * col + (1 if row % 2 == 0 else 2)) / 12
+                y = ch * (row + 1) / 10
+                r = sh * 0.35
+                d.ellipse([x - r, y - r, x + r, y + r], fill="white")
+    else:
+        return None
+    resample = getattr(Image, "Resampling", Image).LANCZOS
+    return im.resize((W // s, H // s), resample)
+
+
+def ensure_flags(codes) -> set:
+    """確保 docs/img/flag_XX.png 存在（被刪掉會自動重畫），回傳可用的國旗代碼。"""
+    ok = set()
+    for code in sorted(set(codes)):
+        p = IMG_DIR / f"flag_{code}.png"
+        if not p.exists():
+            try:
+                im = _draw_flag(code)
+                if im is None:
+                    continue
+                IMG_DIR.mkdir(parents=True, exist_ok=True)
+                im.save(p, optimize=True)
+            except Exception as e:  # noqa: BLE001 — 畫不出來就保留原本的國旗符號
+                print(f"⚠️ 國旗小圖 {code} 產生失敗：{e}", flush=True)
+                continue
+        ok.add(code)
+    return ok
+
+
+def flag_images(text: str) -> str:
+    """把 README 裡的國旗符號換成小圖（程式碼區塊內不換）。"""
+    have = ensure_flags(_flag_code(f) for f in _FLAG_RE.findall(text))
+    if not have:
+        return text
+
+    def conv(seg: str) -> str:
+        def rep(m):
+            code = _flag_code(m.group(0))
+            if code not in have:
+                return m.group(0)
+            return f'<img src="docs/img/flag_{code}.png" height="{FLAG_HEIGHT}" align="absmiddle" alt="{code}">'
+        return _FLAG_RE.sub(rep, seg)
+
+    parts = re.split(r"(```.*?```|`[^`\n]*`)", text, flags=re.S)
+    return "".join(p if i % 2 else conv(p) for i, p in enumerate(parts))
 
 
 def _hedge_cell(hg: dict) -> str:

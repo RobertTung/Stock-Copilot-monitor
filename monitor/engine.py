@@ -379,6 +379,19 @@ def key_levels(f: pd.DataFrame, combo: dict, st: dict, th: dict, act: S.ActionCf
             stop_p = lpx * (1 - th.get("left_stop", 0.2))
             add("lstop", stop_p, f"左側停損：收盤跌破（最後一批 {_n(lpx)} 再跌 {th.get('left_stop', 0.2):.0%}）",
                 "左側部位出場")
+        if rn > 0:
+            # 右側停損（與 strategy.build_signals 的 right_fail 一致：收盤 < 月線×0.97 且 MACD 柱 < 0；空頭中黑天鵝急跌也會觸發）
+            r_out = S.right_share_of(combo, act) * deploy / act.right_steps * rn
+            ma20_, osc_, v60 = _g(r, "ma20"), _g(r, "osc"), _g(r, "vol60")
+            alt = []
+            if combo["crash"] in ("sigma", "sigma_drop") and v60 == v60:
+                alt.append(f"單日跌 ≥ {th['sigma_k'] * v60:.1%}")
+            if combo["crash"] in ("drop5d", "sigma_drop", "vix"):
+                alt.append(f"5 日跌 ≥ {th['drop5d']:.0%}")
+            alt_txt = f"；或黑天鵝急跌（{'、'.join(alt)}）" if alt else ""
+            add("rstop", ma20_ * 0.97,
+                f"右側停損（且 MACD 柱為負）：收盤跌破月線×0.97、{_ck(osc_ < 0)} MACD 柱為負（目前 {_n(osc_, 1)}）{alt_txt}",
+                f"右側部位出場 −{S.fmt_pct(r_out)}")
         if rn < act.right_steps:
             Rr = combo["right"]
             ma20, ma60, osc = _g(r, "ma20"), _g(r, "ma60"), _g(r, "osc")
@@ -399,6 +412,19 @@ def key_levels(f: pd.DataFrame, combo: dict, st: dict, th: dict, act: S.ActionCf
                 else:
                     p_, lab = ma60, f"右側第2批：{_ck(c > ma60)} 收盤站上季線 {_n(ma60)}"
             add("right", p_, lab, buy_r)
+    # 觸發前／後的模型目標部位（與 strategy.run_state_machine 相同算法）→ 用來估算「下一步」要買賣幾張／幾股
+    exit_level = float(combo.get("exit_level", 0.0) or 0.0)
+    dep = 1.0 - exit_level
+    l_step = S.left_share_of(combo, act) * dep / act.left_steps
+    r_step = S.right_share_of(combo, act) * dep / act.right_steps
+    now_t = (1.0 - tr) if mode == S.BULL else min(1.0, exit_level + ln * l_step + rn * r_step)
+    after_of = {"exit": exit_level, "crash": exit_level, "rebuy": 1.0, "bull": 1.0,
+                "trim": max(0.0, 1.0 - tr - S.trim_step_of(combo, act)),
+                "left": min(1.0, exit_level + (ln + 1) * l_step + rn * r_step),
+                "right": min(1.0, exit_level + ln * l_step + (rn + 1) * r_step),
+                "lstop": min(1.0, exit_level + rn * r_step), "rstop": min(1.0, exit_level + ln * l_step)}
+    for x in L:
+        x["before"], x["after"] = now_t, after_of.get(x["kind"])
     L.sort(key=lambda x: -(x["price"] if x["price"] is not None else -1))
     return L
 
@@ -431,8 +457,8 @@ def warnings_for(mk: str, f: pd.DataFrame, levels: list[dict], m: dict, extra: d
         lev = m["proxy"]["leverage"]
         w.append({"level": "WARNING", "text": f"波動劇烈（{m['index_name']}年化波動 {vol:.0%}）：{lev} 倍槓桿 ETF 在震盪盤會快速耗損，部位寧小勿大。"})
     for lv in levels:
-        if lv["price"] and lv["kind"] in ("exit", "crash", "lstop") and lv["dist"] is not None and -0.025 < lv["dist"] < 0:
-            w.append({"level": "CAUTION", "text": f"距離「{lv['label']}」僅 {lv['dist']:+.1%}（{lv['price']:,.0f}），隨時可能觸發出場。"})
+        if lv["price"] and lv["kind"] in ("exit", "crash", "lstop", "rstop") and lv["dist"] is not None and -0.025 < lv["dist"] < 0:
+            w.append({"level": "CAUTION", "text": f"距離「{lv['label'].split('：')[0]}」僅 {lv['dist']:+.1%}（{lv['price']:,.0f}），隨時可能觸發出場。"})
         if lv["price"] and lv["kind"] in ("right", "bull") and lv["dist"] is not None and lv["dist"] <= 0:
             w.append({"level": "IMPORTANT", "text": f"「{lv['label'].split('：')[0]}」價格條件已達成：下次收盤若維持在 {lv['price']:,.0f} 之上且其餘條件成立，就會觸發 → {lv['action']}。"})
         elif lv["price"] and lv["kind"] in ("left", "right", "bull", "trim") and lv["dist"] is not None and abs(lv["dist"]) < 0.02:
@@ -552,6 +578,14 @@ def analyze_market(settings: dict, mk: str, data: dict, selected: dict, act: S.A
         # 操作日：下一個交易日（回測以這天收盤價成交）；最新訊號的操作日還沒到 → None
         e["exec_date"] = f.index[e["i"] + 1].strftime("%Y-%m-%d") if e["i"] + 1 < n else None
         e["index_close"] = float(f["close"].iloc[e["i"]])
+    # 近幾個交易日的「賣出訊號」（目標部位下降）：hold 模式用來提示賣出，記錄賣出後就不再提示
+    win = max(1, int((settings.get("action") or {}).get("sell_alert_days", 3)))
+    recent_sells = []
+    for e in st["events"]:
+        b, a = e["before"], e["after"]
+        if e["i"] >= n - win and b == b and a is not None and a == a and a < b - 1e-9:
+            recent_sells.append({"date": e["date"], "kind": e["kind"], "label": e["label"],
+                                 "before": float(b), "after": float(a), "exec_date": e["exec_date"]})
     try:
         live = live_preview(settings, mk, data, combo, inp["th"], act, f)
     except Exception as ex:  # noqa: BLE001 — 盤中預警失敗不影響收盤訊號
@@ -581,6 +615,7 @@ def analyze_market(settings: dict, mk: str, data: dict, selected: dict, act: S.A
         "status": status, "combo": combo, "combo_desc": S.describe_combo(combo, inp["th"], act.left_steps, act),
         "combo_source": sel.get("source", "default"), "combo_selected_at": sel.get("selected_at"),
         "today_events": [{k: v for k, v in e.items() if k != "i"} for e in today],
+        "recent_sells": recent_sells,
         "events": [{k: v for k, v in e.items() if k != "i"} for e in st["events"][-15:]],
         "last_defense_event": {k: v for k, v in last_def.items() if k != "i"} if last_def else None,
         "last_bull_event": {k: v for k, v in last_bull.items() if k != "i"} if last_bull else None,
@@ -613,6 +648,10 @@ def analyze(settings: dict, data: dict, tx: pd.DataFrame | None = None, asof: da
         fut = P.futures_valuation(book, settings, markets[hm]["close"])
         extra_cash[fcfg.get("cash_account", "CASH_TW")] = fut["unrealized"]
     sugg = P.suggestions(book, settings, prices, markets, extra_cash=extra_cash)
+    try:  # 「下一步」每個價位觸發後要買賣幾張／幾股（失敗只少顯示張數，不影響其他看板）
+        P.step_trades(book, settings, prices, markets, extra_cash=extra_cash)
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️ 下一步張數估算失敗：{type(e).__name__}: {e}")
     hedge = None
     if fut is not None:
         try:

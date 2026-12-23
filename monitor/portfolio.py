@@ -183,6 +183,7 @@ class Book:
     external_in: dict = field(default_factory=dict)
     notes: list = field(default_factory=list)
     futures: dict = field(default_factory=dict)
+    last_sell: dict = field(default_factory=dict)   # 代號 → 最近一次 SELL 的日期（判斷賣出訊號是否已執行）
 
 
 def fut_specs(settings: dict) -> dict:
@@ -289,6 +290,9 @@ def build_book(tx: pd.DataFrame, settings: dict, asof: date | None = None) -> Bo
                     book.external_in[acct] += -book.cash[acct]
                     book.cash[acct] = 0.0
         elif act == "SELL":
+            d = pd.Timestamp(r["date"])
+            if sym not in book.last_sell or d > book.last_sell[sym]:
+                book.last_sell[sym] = d
             q = min(q, pos.shares) if pos.shares > 0 else q
             avg = pos.avg_cost
             pos.realized += q * (p - avg) - fee
@@ -345,9 +349,136 @@ def valuation(book: Book, settings: dict, prices: dict, fx: float) -> pd.DataFra
     return pd.DataFrame(rows)
 
 
+def above_target_mode(settings: dict) -> str:
+    """持股高於模型目標時的建議方式：hold（預設）＝續抱，只在賣出訊號／需要買進時提示；align＝每天提示對齊模型。"""
+    v = str((settings.get("action") or {}).get("above_target", "hold") or "hold").strip().lower()
+    return "align" if v in ("align", "match", "rebalance") else "hold"
+
+
+def _pending_sells(book: Book, codes: list[str], ms: dict) -> list[dict]:
+    """近幾個交易日的賣出訊號中，你還沒記錄賣出的（訊號日當天或之後有 SELL 紀錄就算已執行）。"""
+    last = max((book.last_sell[c] for c in codes if c in book.last_sell), default=None)
+    return [e for e in (ms.get("recent_sells") or []) if last is None or last < pd.Timestamp(e["date"])]
+
+
+def _md(d: str) -> str:
+    return str(d)[5:].replace("-", "/")
+
+
+EXIT_KINDS = ("crash_exit", "bear_exit")
+
+
+def _sell_split(book: Book, settings: dict, codes: list[str], prices: dict, vals: dict, sleeve: float,
+                frac: float) -> dict:
+    """賣出資金池的 frac：依各檔目前市值比例分攤，整張／整股，不超過持有量 → {代號: ("SELL", 股數)}。"""
+    inv = sum(v for v in vals.values() if v == v and v > 0)
+    plan = {}
+    for c in codes:
+        h = settings["holdings"][c]
+        px = prices.get(c, (np.nan,))[0]
+        lot = int(h.get("lot", 1))
+        sh = book.positions[c].shares
+        v = vals[c]
+        if not (px == px and px > 0) or inv <= 0 or not (v == v and v > 0) or not h.get("can_sell", True):
+            continue
+        q = int(round(frac * sleeve * v / inv / px / lot)) * lot
+        q = min(q, int(sh // lot) * lot)
+        if q > 0:
+            plan[c] = ("SELL", q)
+    return plan
+
+
+def _buy_fill(settings: dict, codes: list[str], prices: dict, vals: dict, cash: float, sleeve: float,
+              tgt: float, wsum: float) -> tuple[dict, float]:
+    """補到目標 tgt（依 sleeve_weight 分配），最多用完資金池現金 → ({代號: ("BUY", 股數)}, 現金縮放比例)。"""
+    need = {}
+    for c in codes:
+        h = settings["holdings"][c]
+        px = prices.get(c, (np.nan,))[0]
+        v = vals[c] if vals[c] == vals[c] else 0.0
+        w = h.get("sleeve_weight", 1.0) / wsum
+        need[c] = max(0.0, tgt * sleeve * w - v) if (px == px and px > 0 and h.get("can_buy", True)) else 0.0
+    total = sum(need.values())
+    scale = min(1.0, max(cash, 0.0) / total) if total > 0 else 0.0
+    plan = {}
+    for c in codes:
+        if need[c] <= 0:
+            continue
+        px = prices.get(c, (np.nan,))[0]
+        lot = int(settings["holdings"][c].get("lot", 1))
+        q = int(math.floor(need[c] * scale / px / lot)) * lot
+        if q > 0:
+            plan[c] = ("BUY", q)
+    return plan, scale
+
+
+def _hold_plan(book: Book, settings: dict, codes: list[str], ms: dict, prices: dict, vals: dict, cash: float,
+               sleeve: float, actual: float, tgt: float, wsum: float, min_reb: float) -> tuple[dict, str | None]:
+    """hold 模式：回傳 {代號: (動作, 股數)} 與說明文字。"""
+    hold = {c: ("HOLD", 0) for c in codes}
+    if sleeve <= 0:
+        return hold, None
+    # 1) 賣出訊號（還沒執行）→ 賣掉「訊號讓目標下降的幅度」，但不賣到低於模型目標；
+    #    轉空頭／黑天鵝出場 → 直接賣到模型目標（全數出場，盡早出場）
+    pend = _pending_sells(book, codes, ms)
+    if pend and actual > tgt + 1e-9:
+        if any(e["kind"] in EXIT_KINDS for e in pend):
+            frac = actual - tgt
+        else:
+            b = pend[0]["before"]
+            frac = min(max(0.0, (b if b == b else 1.0) - tgt), actual - tgt)
+        if frac >= min_reb:
+            plan = dict(hold)
+            plan.update(_sell_split(book, settings, codes, prices, vals, sleeve, frac))
+            labels = "、".join(dict.fromkeys(e["label"] for e in pend))
+            return plan, f"{labels}（{_md(pend[0]['date'])} 訊號）→ 賣出資金池 {frac:.0%}"
+    # 2) 低於模型目標 → 補到目標（用資金池現金，不夠就少買）
+    if tgt - actual >= min_reb:
+        plan = dict(hold)
+        plan.update(_buy_fill(settings, codes, prices, vals, cash, sleeve, tgt, wsum)[0])
+        if all(a == "HOLD" for a, _ in plan.values()):
+            return plan, f"低於模型 {tgt - actual:.0%}，但資金池現金不足，無法補足"
+        return plan, None
+    # 3) 其餘：續抱（高於模型時註明差多少）
+    over = actual - tgt
+    return hold, (f"續抱（高於模型 {over:.0%}）" if over >= min_reb else None)
+
+
+def _align_plan(book: Book, settings: dict, codes: list[str], prices: dict, sleeve: float, tgt: float,
+                wsum: float, min_reb: float) -> dict:
+    """align 模式（舊版行為）：每檔各自對齊模型目標，差距 ≥ min_rebalance_pct 才提示。"""
+    plan = {}
+    for c in codes:
+        h = settings["holdings"][c]
+        px = prices.get(c, (np.nan,))[0]
+        lot = int(h.get("lot", 1))
+        shares = book.positions[c].shares
+        w = h.get("sleeve_weight", 1.0) / wsum
+        tv = tgt * sleeve * w
+        tshares = math.floor(tv / px / lot) * lot if px == px and px > 0 else shares
+        delta = tshares - shares
+        gap = (delta * px) / sleeve if sleeve > 0 and px == px else 0.0
+        if abs(gap) < min_reb or delta == 0:
+            plan[c] = ("HOLD", 0)
+        elif delta < 0 and h.get("can_sell", True):
+            plan[c] = ("SELL", -delta)
+        elif delta > 0 and h.get("can_buy", True):
+            plan[c] = ("BUY", delta)
+        else:
+            plan[c] = ("HOLD", 0)
+    return plan
+
+
 def suggestions(book: Book, settings: dict, prices: dict, market_state: dict, extra_cash: dict | None = None) -> list[dict]:
-    """依各市場模型目標部位，算出每檔要買/賣多少。extra_cash＝各資金池額外權益（例如期貨空單未實現損益）。"""
+    """依各市場模型目標部位，算出每檔要買/賣多少。extra_cash＝各資金池額外權益（例如期貨空單未實現損益）。
+
+    action.above_target（settings.yaml）：
+      hold（預設）＝持股高於模型目標時顯示「續抱」，只在「賣出訊號」（訊號後 sell_alert_days 個交易日內、
+                    且你還沒記錄賣出）或「低於目標需要買進」時才提示；
+      align       ＝每天提示把實際部位對齊模型目標（差距 ≥ min_rebalance_pct）。
+    """
     min_reb = float(settings.get("action", {}).get("min_rebalance_pct", 0.04))
+    mode = above_target_mode(settings)
     out = []
     sleeves: dict = {}
     for code, h in settings["holdings"].items():
@@ -365,24 +496,16 @@ def suggestions(book: Book, settings: dict, prices: dict, market_state: dict, ex
         sleeve = invested + cash
         wsum = sum(settings["holdings"][c].get("sleeve_weight", 1.0) for c in codes) or 1.0
         actual = invested / sleeve if sleeve > 0 else 0.0
+        if mode == "hold":
+            plan, note = _hold_plan(book, settings, codes, ms, prices, vals, cash, sleeve, actual, tgt, wsum, min_reb)
+        else:
+            plan, note = _align_plan(book, settings, codes, prices, sleeve, tgt, wsum, min_reb), None
         for c in codes:
             h = settings["holdings"][c]
             px = prices.get(c, (np.nan,))[0]
             lot = int(h.get("lot", 1))
-            shares = book.positions[c].shares
+            act, qty = plan.get(c, ("HOLD", 0))
             w = h.get("sleeve_weight", 1.0) / wsum
-            tv = tgt * sleeve * w
-            tshares = math.floor(tv / px / lot) * lot if px == px and px > 0 else shares
-            delta = tshares - shares
-            gap = (delta * px) / sleeve if sleeve > 0 and px == px else 0.0
-            if abs(gap) < min_reb or delta == 0:
-                act, qty = "HOLD", 0
-            elif delta < 0 and h.get("can_sell", True):
-                act, qty = "SELL", -delta
-            elif delta > 0 and h.get("can_buy", True):
-                act, qty = "BUY", delta
-            else:
-                act, qty = "HOLD", 0
             unit = h.get("unit", "股")
             qty_txt = f"{qty / lot:,.0f} {unit}" if lot > 1 else f"{qty:,.0f} {unit}"
             out.append({
@@ -390,6 +513,7 @@ def suggestions(book: Book, settings: dict, prices: dict, market_state: dict, ex
                 "price": px, "amount": qty * px if px == px else np.nan, "currency": h.get("currency"),
                 "target_pct": tgt, "actual_pct": actual, "sleeve_value": sleeve, "cash": cash,
                 "asset_actual_pct": (vals[c] / sleeve) if sleeve > 0 else 0.0, "asset_target_pct": tgt * w,
+                "note": note, "mode": mode,
             })
     # 只賣不買（MU）
     for code, h in settings["holdings"].items():
@@ -399,16 +523,139 @@ def suggestions(book: Book, settings: dict, prices: dict, market_state: dict, ex
         sh = book.positions.get(code, Position(code)).shares
         px = prices.get(code, (np.nan,))[0]
         defensive = ms.get("mode") == "DEF"
-        exit_today = any(e["kind"] in ("crash_exit", "bear_exit") for e in ms.get("today_events", []))
-        if sh > 0 and (defensive or exit_today):
-            act, qty = "SELL", sh
+        note = None
+        if mode == "hold":
+            # 只在「轉空頭／黑天鵝出場」訊號後幾天內提示（記錄賣出後就消失）；其餘時間續抱
+            ex = [e for e in _pending_sells(book, [code], ms) if e["kind"] in ("crash_exit", "bear_exit")]
+            if sh > 0 and ex:
+                act, qty = "SELL", sh
+                note = f"{ex[-1]['label']}（{_md(ex[-1]['date'])} 訊號）"
+            else:
+                act, qty = "HOLD", 0
+                if sh > 0 and defensive:
+                    note = "續抱（費半空頭防守中，可擇機賣出）"
         else:
-            act, qty = "HOLD", 0
+            exit_today = any(e["kind"] in ("crash_exit", "bear_exit") for e in ms.get("today_events", []))
+            if sh > 0 and (defensive or exit_today):
+                act, qty = "SELL", sh
+            else:
+                act, qty = "HOLD", 0
         out.append({"code": code, "market": h["market"], "action": act, "qty": qty,
                     "qty_text": f"{qty:,.0f} 股", "price": px, "amount": qty * px if px == px else np.nan,
                     "currency": h.get("currency"), "target_pct": None, "actual_pct": None,
-                    "sell_only": True, "defensive": defensive})
+                    "sell_only": True, "defensive": defensive, "note": note, "mode": mode})
     return out
+
+
+def index_leverage(settings: dict, code: str) -> float:
+    """持股相對「監測指數」的槓桿倍數（估算觸發價位時的 ETF 價格用；holdings 可加 index_leverage 覆寫）。"""
+    h = settings["holdings"].get(code, {})
+    if h.get("index_leverage") is not None:
+        return float(h["index_leverage"])
+    p = ((settings.get("markets") or {}).get(h.get("market")) or {}).get("proxy") or {}
+    if str(p.get("symbol")) == str(code):
+        return float(p.get("leverage", 1.0))
+    if h.get("proxy_leverage") is not None:
+        return float(h["proxy_leverage"])
+    return 1.0
+
+
+def _index_ref(m: dict, px_date) -> float:
+    """持股報價對應的指數點位：報價日比指數收盤日新（盤中）→ 用盤中指數，否則用收盤。"""
+    lv = m.get("live") or {}
+    lp = lv.get("price")
+    d = str(px_date)
+    if lp is not None and lp == lp and len(d) == 10 and d > str(m.get("date", "")) and d >= str(lv.get("date", "")):
+        return float(lp)
+    return float(m["close"])
+
+
+def step_trades(book: Book, settings: dict, prices: dict, markets: dict, extra_cash: dict | None = None) -> None:
+    """「下一步」每個價位觸發後，依你目前的持股要買／賣幾張（股）→ 寫進 level["trade"]。
+
+    規則與「建議動作」相同（hold／align）；ETF 價格用「指數漲跌 × 槓桿」估算到觸發價位，
+    所以是預估值，觸發後實際張數以當天 README 的建議動作為準。"""
+    min_reb = float((settings.get("action") or {}).get("min_rebalance_pct", 0.04))
+    mode = above_target_mode(settings)
+    sleeves: dict = {}
+    for code, h in settings["holdings"].items():
+        if not h.get("sell_only"):
+            sleeves.setdefault((h["market"], h.get("cash_account")), []).append(code)
+    for (mk, acct), codes in sleeves.items():
+        m = markets.get(mk)
+        if not m:
+            continue
+        so = [c for c, h in settings["holdings"].items() if h.get("sell_only") and h.get("market") == mk]
+        cash = book.cash.get(acct, 0.0) + float((extra_cash or {}).get(acct, 0.0))
+        wsum = sum(settings["holdings"][c].get("sleeve_weight", 1.0) for c in codes) or 1.0
+        for lv in m.get("levels") or []:
+            before, after = lv.get("before"), lv.get("after")
+            if before is None or after is None or before != before or after != after:
+                continue
+            pe = {}
+            for c in codes + so:
+                px, d = prices.get(c, (np.nan, "—"))
+                if px == px and lv.get("price"):
+                    px = px * max(0.05, 1.0 + index_leverage(settings, c) * (lv["price"] / _index_ref(m, d) - 1.0))
+                pe[c] = (px, d)
+            vals = {c: book.positions[c].shares * pe[c][0] for c in codes}
+            inv = sum(v for v in vals.values() if v == v)
+            sleeve = inv + cash
+            actual = inv / sleeve if sleeve > 0 else 0.0
+            plan, scale, why = {}, 1.0, None
+            if sleeve <= 0:
+                why = "empty"
+            elif mode == "align":  # 假設已照建議動作對齊模型 → 這一步的模型加減碼量；出場＝從目前持股賣到目標
+                for c in codes:
+                    h = settings["holdings"][c]
+                    px = pe[c][0]
+                    if not (px == px and px > 0):
+                        continue
+                    lot = int(h.get("lot", 1))
+                    w = h.get("sleeve_weight", 1.0) / wsum
+                    sh = book.positions[c].shares
+                    ta = math.floor(after * sleeve * w / px / lot) * lot
+                    dq = ta - (sh if lv["kind"] in ("exit", "crash") else math.floor(before * sleeve * w / px / lot) * lot)
+                    if dq < 0 and h.get("can_sell", True):
+                        q = min(-dq, int(sh // lot) * lot)
+                        if q > 0:
+                            plan[c] = ("SELL", q)
+                    elif dq > 0 and h.get("can_buy", True):
+                        plan[c] = ("BUY", dq)
+                why = None if plan else "align_small"
+            elif after < before - 1e-9:  # 賣出步驟：賣「目標下降的幅度」、不賣到低於目標；出場＝賣到目標
+                frac = (actual - after) if lv["kind"] in ("exit", "crash") else min(before - after, actual - after)
+                if actual <= after + 1e-9:
+                    why = "below"
+                elif frac < min_reb:
+                    why = "small"
+                else:
+                    plan = _sell_split(book, settings, codes, pe, vals, sleeve, frac)
+                    why = None if plan else "small"
+            elif after > before + 1e-9:  # 買進步驟：低於觸發後目標才買，最多用完現金
+                if after - actual < min_reb:
+                    why = "full" if actual >= 0.995 else "above"
+                else:
+                    plan, scale = _buy_fill(settings, codes, pe, vals, cash, sleeve, after, wsum)
+                    why = None if plan else "nocash"
+            if lv["kind"] in ("exit", "crash"):  # 只賣不買（MU）：轉空頭／黑天鵝出場時全數賣出
+                for c in so:
+                    sh = book.positions[c].shares if c in book.positions else 0.0
+                    if sh > 0:
+                        plan[c] = ("SELL", sh)
+            items = []
+            for c, (a, q) in plan.items():
+                h = settings["holdings"][c]
+                lot = int(h.get("lot", 1))
+                unit = h.get("unit", "股")
+                px = pe.get(c, (np.nan,))[0]
+                held = book.positions[c].shares if c in book.positions else 0.0
+                items.append({"code": c, "action": a, "qty": q,
+                              "qty_text": f"{q / lot:,.0f} {unit}" if lot > 1 else f"{q:,.0f} {unit}",
+                              "amount": q * px if px == px else float("nan"), "currency": h.get("currency"),
+                              "all": a == "SELL" and q >= held - 1e-9})
+            lv["trade"] = {"mode": mode, "before": before, "after": after, "actual": actual, "scale": scale,
+                           "min_reb": min_reb, "why": None if items else why, "items": items}
 
 
 def upcoming_vests(settings: dict, asof: date | None = None, n: int = 6) -> pd.DataFrame:
