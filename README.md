@@ -3,7 +3,7 @@
 
 # 📊 台股美股監測系統
 
-**更新：2026-12-25 14:39（台北）**　｜　<img src="docs/img/flag_TW.png" height="16" align="absmiddle" alt="TW"> 加權指數收盤資料至 **2026-12-24**　｜　<img src="docs/img/flag_US.png" height="16" align="absmiddle" alt="US"> 費城半導體收盤資料至 **2026-12-24**
+**更新：2026-12-25 15:36（台北）**　｜　<img src="docs/img/flag_TW.png" height="16" align="absmiddle" alt="TW"> 加權指數收盤資料至 **2026-12-24**　｜　<img src="docs/img/flag_US.png" height="16" align="absmiddle" alt="US"> 費城半導體收盤資料至 **2026-12-24**
 
 ![台股 加權指數](https://img.shields.io/badge/%E5%8F%B0%E8%82%A1_%E5%8A%A0%E6%AC%8A%E6%8C%87%E6%95%B8-%F0%9F%94%B5_%E7%A9%BA%E9%A0%AD%E6%91%B8%E5%BA%95%E4%B8%AD%E3%83%BB%E5%B7%A6%E5%81%B4_3%2F3_%E6%89%B9-1565C0?style=for-the-badge)  ![美股 費城半導體](https://img.shields.io/badge/%E7%BE%8E%E8%82%A1_%E8%B2%BB%E5%9F%8E%E5%8D%8A%E5%B0%8E%E9%AB%94-%F0%9F%9F%A0_%E7%A9%BA%E9%A0%AD%E8%BD%89%E6%8A%98%E3%83%BB%E5%8F%B3%E5%81%B4_1%2F2_%E6%89%B9%E3%80%81%E5%B7%A6%E5%81%B4_2%2F3_%E6%89%B9-EF6C00?style=for-the-badge)
 
@@ -199,7 +199,7 @@
 | **MU** 美光（RSU / ESPP） | 4 股 | 0.00 | 760.19 | US$ 3,041 | 🟢 US$ 3,041 | （成本0） |
 | 💵 台股可投入現金（00685L 資金池） | | | | NT$ 700,000 | | |
 
-**總資產約 NT$ 6,490,313**（美元匯率 33.01）
+**總資產約 NT$ 6,488,906**（美元匯率 32.98）
 
 ## 📅 MU RSU 歸屬（到期自動加入持股）
 
