@@ -255,7 +255,7 @@
       "mode": "hold",
       "before": 0.55,
       "after": 1.0,
-      "actual": 0.889473398241265,
+      "actual": 0.8894734009804891,
       "scale": 1.0,
       "min_reb": 0.04,
       "why": null,
@@ -265,7 +265,7 @@
         "action": "BUY",
         "qty": 70000,
         "qty_text": "70 張",
-        "amount": 691810.8531259998,
+        "amount": 691810.8724019218,
         "currency": "TWD",
         "all": false
        }
@@ -284,7 +284,7 @@
       "mode": "hold",
       "before": 0.55,
       "after": 0.775,
-      "actual": 0.8839831901000825,
+      "actual": 0.8839831929576251,
       "scale": 1.0,
       "min_reb": 0.04,
       "why": "above",
@@ -1146,7 +1146,7 @@
     "date": "2026-12-25",
     "short": "12/25（美東週五）",
     "text": "台北 12/25（五）22:30～隔天 05:00 美股盤中",
-    "state": "upcoming"
+    "state": "open"
    },
    "live": null,
    "proxy": "SOXL"
@@ -1174,14 +1174,14 @@
    "shares": 570000.0,
    "lots": 570.0,
    "avg_cost": 7.8,
-   "price": 7.53,
+   "price": 7.5300002098,
    "price_date": "2026-12-24",
-   "value": 4292100.0,
+   "value": 4292100.119590759,
    "cost": 4446000.0,
-   "upl": -153900.0,
-   "upl_pct": -0.0346153846,
+   "upl": -153899.8804092407,
+   "upl_pct": -0.0346153577,
    "realized": 0.0,
-   "value_twd": 4292100.0
+   "value_twd": 4292100.119590759
   },
   {
    "code": "SOXL",
@@ -1198,7 +1198,7 @@
    "upl": -81248.8997299194,
    "upl_pct": -0.7803150473,
    "realized": 0.0,
-   "value_twd": 754463.0848998891
+   "value_twd": 754485.9466349308
   },
   {
    "code": "MUU",
@@ -1215,7 +1215,7 @@
    "upl": -21760.4403302765,
    "upl_pct": -0.5278263993,
    "realized": 0.0,
-   "value_twd": 642049.4091836994
+   "value_twd": 642068.8645603377
   },
   {
    "code": "MU",
@@ -1232,7 +1232,7 @@
    "upl": 3040.7600097656,
    "upl_pct": null,
    "realized": 0.0,
-   "value_twd": 100293.392598711
+   "value_twd": 100296.4316883814
   }
  ],
  "suggestions": [
@@ -1242,14 +1242,14 @@
    "action": "HOLD",
    "qty": 0,
    "qty_text": "0 張",
-   "price": 7.53,
+   "price": 7.53000020980835,
    "amount": 0.0,
    "currency": "TWD",
    "target_pct": 0.55,
-   "actual_pct": 0.8597784499509225,
-   "sleeve_value": 4992100.0,
+   "actual_pct": 0.8597784533100702,
+   "sleeve_value": 4992100.119590759,
    "cash": 700000.0,
-   "asset_actual_pct": 0.8597784499509225,
+   "asset_actual_pct": 0.8597784533100702,
    "asset_target_pct": 0.55,
    "note": "續抱（高於模型 31%）",
    "mode": "hold"
@@ -1309,7 +1309,7 @@
  ],
  "prices": {
   "00685L": [
-   7.53,
+   7.53000020980835,
    "2026-12-24"
   ],
   "SOXL": [
@@ -1325,7 +1325,7 @@
    "2026-12-24"
   ]
  },
- "fx": 32.983001708984375,
+ "fx": 32.98400115966797,
  "vests": [
   {
    "vest_date": "2027-02-01T00:00:00.000",
@@ -1364,9 +1364,14 @@
    "note": "RSU"
   }
  ],
- "total_twd": 6488905.8866823,
- "status": [],
- "asof": "2026-12-25T15:36:05.592220+08:00",
+ "total_twd": 6488951.362474409,
+ "status": [
+  [
+   "warn",
+   "期交所保證金表格式不符，沿用 settings.yaml 的保證金"
+  ]
+ ],
+ "asof": "2026-12-26T04:41:02.667471+08:00",
  "hedge": {
   "enabled": true,
   "instrument": "TMF",
@@ -1393,10 +1398,10 @@
   "want": 0,
   "current": 0,
   "capacity": 10,
-  "full_hedge": 22.566234470379417,
+  "full_hedge": 22.566235099142286,
   "per_contract_cash": 65482.015625,
   "cash_after": 700000.0,
-  "spot_value": 4292100.0,
+  "spot_value": 4292100.119590759,
   "notional_per": 380400.1953125,
   "close": 38040.01953125,
   "levels": [
@@ -1429,9 +1434,9 @@
   "roll": null,
   "small_ratio": 5.0,
   "buffer": 0.08,
-  "net_exposure": 1.719556899901845,
+  "net_exposure": 1.7195569066201404,
   "positions": [],
   "unrealized": 0.0,
-  "spot_now": 4292100.0
+  "spot_now": 4292100.119590759
  }
 }
